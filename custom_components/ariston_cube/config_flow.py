@@ -13,6 +13,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import NumberSelector, NumberSelectorConfig, NumberSelectorMode
 
 from .api import AristonAuthError, AristonClient, AristonConnectionError, AristonResponseError
+from .shared_rate_limit import async_get_shared_rate_limit
 from .const import (
     CONF_PLANT_ID,
     CONF_PLANT_NAME,
@@ -50,7 +51,8 @@ class AristonCubeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             session = async_get_clientsession(self.hass)
             client = AristonClient(
-                session, user_input[CONF_USERNAME], user_input[CONF_PASSWORD]
+                session, user_input[CONF_USERNAME], user_input[CONF_PASSWORD],
+                rate_limit=await async_get_shared_rate_limit(self.hass),
             )
             try:
                 self._plants = await client.async_list_plants()
@@ -86,6 +88,7 @@ class AristonCubeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             client = AristonClient(
                 async_get_clientsession(self.hass),
                 user_input[CONF_USERNAME], user_input[CONF_PASSWORD],
+                rate_limit=await async_get_shared_rate_limit(self.hass),
             )
             try:
                 plants = await client.async_list_plants()

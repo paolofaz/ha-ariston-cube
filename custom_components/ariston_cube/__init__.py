@@ -17,6 +17,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession, async_
 from .api import AristonClient
 from .coordinator import AristonCoordinator
 from .frontend import async_register_weekly_card
+from .shared_rate_limit import async_get_shared_rate_limit
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -283,13 +284,14 @@ PLATFORMS = (Platform.SENSOR, Platform.BINARY_SENSOR, Platform.CLIMATE, Platform
 
 async def async_setup_entry(hass, entry) -> bool:
     """Use a token-authenticated client and fetch the initial snapshot."""
-    _LOGGER.info("Ariston Cube 1.4.5 starting; platforms=%s", ", ".join(str(getattr(p, "value", p)) for p in PLATFORMS))
+    _LOGGER.info("Ariston Cube 1.4.6 starting; platforms=%s", ", ".join(str(getattr(p, "value", p)) for p in PLATFORMS))
+    rate_limit = await async_get_shared_rate_limit(hass)
     session = async_get_clientsession(hass)
     # Cookie-based R2 login must never share the mobile bearer-token session.
     web_session = async_create_clientsession(hass, cookie_jar=aiohttp.CookieJar())
     client = AristonClient(
         session, entry.data["username"], entry.data["password"],
-        web_session=web_session,
+        web_session=web_session, rate_limit=rate_limit,
     )
     coordinator = AristonCoordinator(hass, entry, client)
     await coordinator.async_config_entry_first_refresh()
@@ -322,7 +324,7 @@ async def async_setup_entry(hass, entry) -> bool:
     _LOGGER.info(
         "Ariston Cube Energy-hour automatic alignment enabled at odd local hours :15"
     )
-    _LOGGER.info("Ariston Cube 1.4.5 platform setup dispatched")
+    _LOGGER.info("Ariston Cube 1.4.6 platform setup dispatched")
     return True
 
 
