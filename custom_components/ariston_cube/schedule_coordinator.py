@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 import logging
 from typing import Any
@@ -14,8 +15,9 @@ from .weekly_program import parse_weekly_program
 _LOGGER = logging.getLogger(__name__)
 
 SCHEDULE_REFRESH_INTERVAL = timedelta(hours=3)
-INITIAL_RETRY_SECONDS = 30
-SCHEDULE_RECOVERY_SECONDS = 300
+INITIAL_READ_DELAY_SECONDS = 60
+INITIAL_RETRY_SECONDS = 300
+SCHEDULE_RECOVERY_SECONDS = 900
 
 
 class AristonWeeklyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -59,7 +61,11 @@ def get_or_create_weekly_coordinator(hass, entry) -> AristonWeeklyCoordinator:
         return current
     current = AristonWeeklyCoordinator(hass, main)
     main.weekly_coordinator = current
+    async def initial_read():
+        await asyncio.sleep(INITIAL_READ_DELAY_SECONDS)
+        await current.async_refresh()
+
     entry.async_create_background_task(
-        hass, current.async_refresh(), "Ariston Cube weekly programme initial read"
+        hass, initial_read(), "Ariston Cube weekly programme initial read"
     )
     return current

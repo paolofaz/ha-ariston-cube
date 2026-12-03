@@ -118,8 +118,9 @@ class AristonWebPortal:
                 f"Web login form HTTP {self._blocked_login_http_status}"
             )
         try:
-            async with self._session.get(
-                BASE_URL + "/R2/Account/Login",
+            async with self._rate_limit.request(
+                self._session.get, BASE_URL + "/R2/Account/Login",
+                cooldown_error=WebPortalAuthError("Ariston HTTP 429 cooldown active before web request"),
                 headers=_LOGIN_HEADERS,
                 timeout=aiohttp.ClientTimeout(total=25),
                 allow_redirects=True,
@@ -148,8 +149,9 @@ class AristonWebPortal:
                 {"__formRequestVerificationToken": cookie},
                 response_url=URL(BASE_URL),
             )
-            async with self._session.post(
-                BASE_URL + "/R2/Account/Login",
+            async with self._rate_limit.request(
+                self._session.post, BASE_URL + "/R2/Account/Login",
+                cooldown_error=WebPortalAuthError("Ariston HTTP 429 cooldown active before web login submit"),
                 headers=_XHR_HEADERS,
                 json={
                     "email": self._username,
@@ -186,8 +188,9 @@ class AristonWebPortal:
         except RateLimitActive as exc:
             raise WebPortalError("Ariston HTTP 429 cooldown active") from exc
         try:
-            async with self._session.request(
-                method, BASE_URL + path,
+            async with self._rate_limit.request(
+                self._session.request, method, BASE_URL + path,
+                cooldown_error=WebPortalError("Ariston HTTP 429 cooldown active"),
                 headers=_XHR_HEADERS,
                 json=payload if method == "POST" else None,
                 timeout=aiohttp.ClientTimeout(total=35),

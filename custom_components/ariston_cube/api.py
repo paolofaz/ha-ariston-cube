@@ -72,6 +72,7 @@ class AristonClient:
     def __init__(
         self, session: aiohttp.ClientSession, username: str, password: str,
         *, web_session: aiohttp.ClientSession | None = None,
+        rate_limit: RateLimitBackoff | None = None,
     ) -> None:
         self._session = session
         self._username = username
@@ -79,7 +80,7 @@ class AristonClient:
         self._token: str | None = None
         self._features: dict[str, dict[str, Any]] = {}
         self._lock = asyncio.Lock()
-        self.rate_limit = RateLimitBackoff()
+        self.rate_limit = rate_limit if rate_limit is not None else RateLimitBackoff()
         self.web_portal = AristonWebPortal(
             web_session or session, username, password, rate_limit=self.rate_limit
         )
@@ -101,8 +102,9 @@ class AristonClient:
             "ar.authToken": self._token or "",
         }
         try:
-            async with self._session.request(
-                method, BASE_URL + path, json=json_body, headers=headers,
+            async with self.rate_limit.request(
+                self._session.request, method, BASE_URL + path, json=json_body, headers=headers,
+                cooldown_error=AristonCooldownError(f"Ariston HTTP 429 cooldown active at {stage}"),
                 timeout=aiohttp.ClientTimeout(total=25), allow_redirects=expect_json,
             ) as response:
                 if response.status == 401:
@@ -400,8 +402,9 @@ class AristonClient:
                     raise AristonConnectionError(
                         "Ariston HTTP 429 cooldown active at cloud_probe"
                     ) from exc
-                async with self._session.request(
-                    "OPTIONS", BASE_URL + path, headers=headers,
+                async with self.rate_limit.request(
+                    self._session.request, "OPTIONS", BASE_URL + path, headers=headers,
+                    cooldown_error=AristonCooldownError("Ariston HTTP 429 cooldown active at cloud_probe"),
                     timeout=aiohttp.ClientTimeout(total=25),
                     allow_redirects=False,
                 ) as response:

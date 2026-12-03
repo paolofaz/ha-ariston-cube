@@ -68,10 +68,10 @@ class Session:
         return self.request("POST", url, **kwargs)
 
 
-def test_backoff_5_10_20_40_60_and_cap():
+def test_backoff_15_30_60_and_cap():
     t = [100.0]
     limit = limiting.RateLimitBackoff(clock=lambda: t[0])
-    for expected in (300, 600, 1200, 2400, 3600, 3600):
+    for expected in (900, 1800, 3600, 3600, 3600, 3600):
         limit.record_429()
         assert limit.remaining_seconds() == expected
         with pytest.raises(limiting.RateLimitActive):
@@ -81,7 +81,7 @@ def test_backoff_5_10_20_40_60_and_cap():
     # Repeated 429 responses escalate until a successful response occurs.
     limit.record_success()
     limit.record_429()
-    assert limit.remaining_seconds() == 300
+    assert limit.remaining_seconds() == 900
 
 
 def test_retry_after_delay_and_date_are_respected():
@@ -98,7 +98,7 @@ def test_retry_after_delay_and_date_are_respected():
 def test_invalid_retry_after_uses_local_policy():
     limit = limiting.RateLimitBackoff(clock=lambda: 0.0)
     limit.record_429({"Retry-After": "invalid-date"})
-    assert limit.remaining_seconds() == 300
+    assert limit.remaining_seconds() == 900
 
 
 def test_success_in_flight_cannot_cancel_active_cooldown():
@@ -106,10 +106,10 @@ def test_success_in_flight_cannot_cancel_active_cooldown():
     limit = limiting.RateLimitBackoff(clock=lambda: t[0])
     limit.record_429()
     limit.record_success()
-    assert limit.remaining_seconds() == 300
-    t[0] = 300.0
+    assert limit.remaining_seconds() == 900
+    t[0] = 900.0
     limit.record_429()
-    assert limit.remaining_seconds() == 600
+    assert limit.remaining_seconds() == 1800
 
 
 def test_mobile_429_blocks_mobile_and_web_without_new_network_requests():
@@ -124,14 +124,14 @@ def test_mobile_429_blocks_mobile_and_web_without_new_network_requests():
     with pytest.raises(api.AristonConnectionError, match="429 at mobile_login"):
         asyncio.run(client.async_login())
     assert len(mobile.calls) == 1
-    assert client.rate_limit.remaining_seconds() == 600
+    assert client.rate_limit.remaining_seconds() == 900
     with pytest.raises(api.AristonConnectionError, match="429 cooldown"):
         asyncio.run(client.async_login())
     with pytest.raises(web.WebPortalAuthError, match="429"):
         asyncio.run(client.web_portal.async_read_comfort("GW123"))
     assert len(mobile.calls) == 1
     assert len(web_session.calls) == 0
-    t[0] += 600
+    t[0] += 900
     asyncio.run(client.async_login())
     assert client.rate_limit.remaining_seconds() == 0
     assert len(mobile.calls) == 2
@@ -209,3 +209,51 @@ def test_other_temporary_errors_do_not_trigger_429_backoff():
     assert client.rate_limit.remaining_seconds() == 0
     asyncio.run(client.async_login())
     assert len(session.calls) == 2
+
+
+
+def test_persistent_cooldown_survives_new_monotonic_clock():
+    gate = limiting.RateLimitBackoff(clock=lambda: 50, wall_clock=lambda: 1000)
+    gate.record_429({"Retry-After": "1800"})
+    restored = limiting.RateLimitBackoff(clock=lambda: 2, wall_clock=lambda: 1300)
+    restored.restore(gate.snapshot())
+    assert restored.remaining_seconds() == 1500
+    with pytest.raises(limiting.RateLimitActive):
+        restored.check()
+
+
+def test_shared_http_gate_rechecks_cooldown_before_queued_request():
+    async def scenario():
+        saved = []
+        async def save(data):
+            saved.append(data)
+        gate = limiting.RateLimitBackoff(save=save)
+        entered = asyncio.Event()
+        release = asyncio.Event()
+        calls = []
+
+        async def first():
+            async with gate.request(lambda: Reply(status=429), cooldown_error=RuntimeError("cooldown")):
+                entered.set()
+                await release.wait()
+                gate.record_429()
+
+        async def second():
+            await entered.wait()
+            def factory():
+                calls.append("sent")
+                return Reply()
+            with pytest.raises(RuntimeError, match="cooldown"):
+                async with gate.request(factory, cooldown_error=RuntimeError("cooldown")):
+                    pass
+
+        a = asyncio.create_task(first())
+        b = asyncio.create_task(second())
+        await entered.wait()
+        await asyncio.sleep(0)
+        release.set()
+        await asyncio.gather(a, b)
+        assert calls == []
+        assert gate.request_count == 1
+        assert saved and saved[-1]["strikes"] == 1
+    asyncio.run(scenario())

@@ -31,7 +31,7 @@ Other Ariston models and multi-zone installations are not guaranteed.
   dropdown with only 15-minute increments (00:00 to 23:45), within the next
   24 hours. The weekly schedule remains unchanged.
   Each change is verified by reading the current Ariston NET state.
-- A failed startup schedule read retries after about 30 seconds. A cloud
+- The first schedule read is delayed 60 seconds; a failed startup read retries after five minutes, and subsequent connection errors after fifteen minutes. A persistent shared cloud
   rate limit takes precedence. After recovery the calendar polls every three hours.
 - Four actions for weekly editing, two read-only gas diagnostics, and three
   actions for inspecting, setting and clearing the override.
@@ -56,7 +56,7 @@ Storage dashboard mode. For YAML dashboards, register the module resource:
 
 ```yaml
 resources:
-  - url: /ariston_cube/ariston-cube-weekly-card.js?v=1.4.5
+  - url: /ariston_cube/ariston-cube-weekly-card.js?v=1.4.6
     type: module
 ```
 

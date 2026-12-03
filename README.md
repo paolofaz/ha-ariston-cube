@@ -68,7 +68,7 @@ Copy the complete `custom_components/ariston_cube/` directory into `<config>/cus
 - **Heating override (Deroga):** the expiry date uses a calendar and the expiry time uses a dropdown with exactly 96 quarter-hour options, from `00:00` to `23:45`. Free-form minute entry is no longer available.
 - The override must end in the next 24 hours. Temperature selection, cloud confirmation, early removal and automatic return to the original schedule are unchanged.
 - The weekly heating schedule editor and its existing 15-minute controls are unchanged.
-- After upgrading, restart Home Assistant and reload the dashboard. For YAML resources, use `?v=1.4.5`; manual card installations must also replace the copied JavaScript file.
+- After upgrading, restart Home Assistant and reload the dashboard. For YAML resources, use `?v=1.4.6`; manual card installations must also replace the copied JavaScript file.
 
 ## Maintenance update (v1.4.2)
 
@@ -85,9 +85,9 @@ Copy the complete `custom_components/ariston_cube/` directory into `<config>/cus
 
 ## Cloud rate limiting
 
-The main cloud state is polled every **3 minutes** by default. In **Settings → Devices & services → Ariston Cube → Configure**, choose a **Main polling interval** from **1 to 15 minutes**. The next refresh schedules the following poll at the chosen cadence. Home Assistant control actions send their command and check the response immediately when the cloud is available.
+The main cloud state is polled every **5 minutes** by default (existing explicit settings are preserved). In **Settings → Devices & services → Ariston Cube → Configure**, choose a **Main polling interval** from **1 to 15 minutes**. The next refresh schedules the following poll at the chosen cadence. Home Assistant control actions send their command and check the response immediately when the cloud is available.
 
-When Ariston NET responds with **HTTP 429 (Too Many Requests)**, both the mobile API and R2 web portal pause new requests for 5 minutes, increasing to 10, 20, 40, and 60 minutes after repeated throttling. A longer valid `Retry-After` header takes precedence. The integration logs where it received the 429 and how long the pause lasts.
+When Ariston NET responds with **HTTP 429 (Too Many Requests)**, both the mobile API and R2 web portal pause new requests for 15 minutes, increasing to 30 and 60 minutes after repeated throttling. The cooldown is stored across restarts and shared by all entries and configuration flows. Mobile and web requests are serialized with at least one second between starts. A longer valid `Retry-After` header takes precedence. The integration logs where it received the 429 and how long the pause lasts.
 
 The next scheduled main refresh waits for the cooldown to end. A successful cloud response resets the cooldown escalation and the main coordinator resumes its usual interval. During the cooldown, Home Assistant may show temporarily unavailable or stale data. The boiler's local controls and thermostat schedule continue operating independently. Ordinary cloud commands issued during the pause fail immediately. The temporary-manual AUTO restoration described below can retry when the command was demonstrably unsent. Gas and Energy gaps may remain in history.
 
@@ -146,7 +146,7 @@ The Cube S resumes its original schedule when the override expires. The weekly s
 
 ### Weekly schedule
 
-The calendar reads the weekly schedule on startup and every three hours after a successful read. If the startup read fails, it retries after about 30 seconds. Further connection errors trigger a five-minute retry. An active Ariston rate limit takes precedence. The override controls can still use the thermostat on the same device while the weekly schedule recovers.
+The calendar first reads the weekly schedule 60 seconds after setup and every three hours after a successful read. If the startup read fails, it retries after five minutes. Further connection errors trigger a fifteen-minute retry. An active Ariston rate limit takes precedence. The override controls can still use the thermostat on the same device while the weekly schedule recovers.
 
 The included `ariston-cube-weekly-card` edits the **real weekly heating schedule** stored in the Ariston cloud:
 
@@ -171,7 +171,7 @@ The JavaScript resource is registered automatically for **Storage-mode** dashboa
 
 ```yaml
 resources:
-  - url: /ariston_cube/ariston-cube-weekly-card.js?v=1.4.5
+  - url: /ariston_cube/ariston-cube-weekly-card.js?v=1.4.6
     type: module
 ```
 
@@ -233,7 +233,7 @@ data:
 | --- | --- |
 | Integration does not appear | Restart Home Assistant after installing; check `custom_components/ariston_cube` |
 | A command rolls back | Check `ariston_comando_esito`; for `non_confermato`, verify the actual value in the Ariston app before retrying |
-| Weekly card looks outdated or cannot edit | Update the JS resource to `?v=1.4.5`, reload the dashboard, and check that the actions are registered |
+| Weekly card looks outdated or cannot edit | Update the JS resource to `?v=1.4.6`, reload the dashboard, and check that the actions are registered |
 | An automatic gas cycle is skipped | Inspect `inspect_automatic_energy_hour_alignment`; missing source data, unavailable Recorder, or zero consumption must not trigger forced writes |
 | Historical gas totals look wrong | Preserve Recorder and `.storage` checkpoints; do not reinstall from scratch to alter statistics |
 
@@ -258,6 +258,7 @@ python -m pytest -q
 node --test tests/test_weekly_editor.mjs
 ```
 
+- [v1.4.6 release notes](docs/releases/v1.4.6.md)
 - [v1.4.5 release notes](docs/releases/v1.4.5.md)
 - [v1.4.4 release notes](docs/releases/v1.4.4.md)
 - [v1.4.3 release notes](docs/releases/v1.4.3.md)

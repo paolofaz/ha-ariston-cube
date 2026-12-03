@@ -64,6 +64,10 @@ def _setup_module(monkeypatch):
     api_module = types.ModuleType("_ariston_cube_setup_test.api")
     coordinator_module = types.ModuleType("_ariston_cube_setup_test.coordinator")
     frontend_module = types.ModuleType("_ariston_cube_setup_test.frontend")
+    rate_module = types.ModuleType("_ariston_cube_setup_test.shared_rate_limit")
+    async def shared_gate(hass):
+        return hass.data.setdefault("test_gate", object())
+    rate_module.async_get_shared_rate_limit = shared_gate
 
     async def register_mock_frontend(hass):
         hass.data["ariston_cube_frontend_registered"] = True
@@ -87,7 +91,8 @@ def _setup_module(monkeypatch):
     event_module.async_track_time_change = track_local_hour
 
     class Client:
-        def __init__(self, session, username, password, *, web_session=None):
+        def __init__(self, session, username, password, *, web_session=None, rate_limit=None):
+            assert rate_limit is not None
             assert session == "shared-test-session"
             assert web_session == "private-web-test-session"
             assert username == "test-user"
@@ -116,6 +121,7 @@ def _setup_module(monkeypatch):
         "_ariston_cube_setup_test.api": api_module,
         "_ariston_cube_setup_test.coordinator": coordinator_module,
         "_ariston_cube_setup_test.frontend": frontend_module,
+        "_ariston_cube_setup_test.shared_rate_limit": rate_module,
         "homeassistant.helpers.event": event_module,
     }.items():
         monkeypatch.setitem(sys.modules, name, fake)
@@ -203,9 +209,9 @@ def test_release_marker_and_diagnostics_format_are_consistent():
     manifest = json.loads((ROOT / "manifest.json").read_text())
     source = (ROOT / "__init__.py").read_text()
     diag = (ROOT / "diagnostics.py").read_text()
-    assert manifest["version"] == "1.4.5"
-    assert "Ariston Cube 1.4.5 starting" in source
-    assert '"version": "1.4.5"' in diag
+    assert manifest["version"] == "1.4.6"
+    assert "Ariston Cube 1.4.6 starting" in source
+    assert '"version": "1.4.6"' in diag
 
 
 def test_unload_stops_automatic_energy_timer_and_clears_callback(monkeypatch):

@@ -130,7 +130,7 @@ def test_main_polling_defers_refresh_only_during_cooldown(monkeypatch, remaining
     with pytest.raises(mod.UpdateFailed, match="Cloud request failed") as error:
         asyncio.run(coord._async_update_data())
     assert error.value.retry_after == retry_after
-    assert coord.update_interval.total_seconds() == 180
+    assert coord.update_interval.total_seconds() == 300
 
 
 @pytest.mark.parametrize("minutes", [1, 15])

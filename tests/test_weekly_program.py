@@ -96,9 +96,9 @@ def test_weekly_schedule_platform_is_read_only_and_infrequent():
 @pytest.mark.parametrize(("error", "remaining", "first_retry", "later_retry"), [
     (api.AristonConnectionError("Ariston HTTP 429 at weekly_program"), 600, 601, 601),
     (api.AristonCooldownError("Ariston HTTP 429 cooldown active"), 2.5, 3.5, 3.5),
-    (api.AristonConnectionError("Ariston TimeoutError at weekly_program"), 0, 30, 300),
-    (api.AristonResponseError("Non-JSON cloud reply at weekly_program"), 0, 30, None),
-    ({}, 0, 30, None),  # A malformed schedule gets one early retry at startup.
+    (api.AristonConnectionError("Ariston TimeoutError at weekly_program"), 0, 300, 900),
+    (api.AristonResponseError("Non-JSON cloud reply at weekly_program"), 0, 300, None),
+    ({}, 0, 300, None),  # A malformed schedule gets one early retry at startup.
 ])
 def test_weekly_schedule_retries_initial_read_then_resumes_normal_polling(
     monkeypatch, error, remaining, first_retry, later_retry
