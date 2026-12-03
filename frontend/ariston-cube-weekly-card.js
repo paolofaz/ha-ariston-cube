@@ -117,7 +117,7 @@
     const minute = minuteOf(value);
     return minute !== null && minute % 15 === 0;
   }
-  function quarterSelect(value, ariaLabel, onChange) {
+  function quarterSelect(value, ariaLabel, onChange, includeMidnight = false) {
     // Some browsers allow arbitrary minutes in input type=time even with
     // step=900. Offer ONLY selectable quarter-hour positions instead.
     const select = el("select");
@@ -125,13 +125,13 @@
     const placeholder = el("option", "", "Seleziona un orario");
     placeholder.value = "";
     select.append(placeholder);
-    for (let minute = 15; minute < 1440; minute += 15) {
+    for (let minute = includeMidnight ? 0 : 15; minute < 1440; minute += 15) {
       const at = time(minute);
       const option = el("option", "", at);
       option.value = at;
       select.append(option);
     }
-    select.value = quarterHour(value) && minuteOf(value) > 0 ? value : "";
+    select.value = quarterHour(value) && (includeMidnight || minuteOf(value) > 0) ? value : "";
     select.addEventListener("change", () => onChange(select.value));
     return select;
   }
@@ -303,16 +303,25 @@
       temperature.addEventListener("input", () => {this.derogaTemperature = temperature.value;});
       tempLabel.append(temperature);
 
-      const expiryLabel = el("label", "field", "Fino a");
-      const expiry = el("input");
-      expiry.type = "datetime-local";
-      expiry.step = "900";
-      expiry.required = true;
-      expiry.disabled = this.derogaPending;
-      expiry.value = this.derogaExpiresOn;
-      expiry.addEventListener("input", () => {this.derogaExpiresOn = expiry.value;});
-      expiryLabel.append(expiry);
-      fields.append(tempLabel, expiryLabel);
+      const [savedDate = "", savedTime = ""] = this.derogaExpiresOn.split("T");
+      const dateLabel = el("label", "field", "Data di fine");
+      const date = el("input");
+      date.type = "date";
+      date.required = true;
+      date.disabled = this.derogaPending;
+      date.value = savedDate;
+      const timeLabel = el("label", "field", "Ora di fine");
+      const expiryTime = quarterSelect(savedTime, "Ora di fine deroga", (value) => {
+        this.derogaExpiresOn = date.value + "T" + value;
+      }, true);
+      expiryTime.required = true;
+      expiryTime.disabled = this.derogaPending;
+      date.addEventListener("input", () => {
+        this.derogaExpiresOn = date.value + "T" + expiryTime.value;
+      });
+      dateLabel.append(date);
+      timeLabel.append(expiryTime);
+      fields.append(tempLabel, dateLabel, timeLabel);
 
       const buttons = el("div", "buttons");
       const submit = el("button", "btn primary", "Conferma deroga");
@@ -330,8 +339,13 @@
       form.append(fields, buttons);
       form.addEventListener("submit", (event) => {
         event.preventDefault();
+        if (!date.value || !quarterHour(expiryTime.value)) {
+          this.derogaMessage = "Scegli una data e un orario con intervalli di 15 minuti";
+          this.render();
+          return;
+        }
         return this._changeDeroga("set_heating_override", {
-          temperature: Number(temperature.value), expires_on: expiry.value,
+          temperature: Number(temperature.value), expires_on: date.value + "T" + expiryTime.value,
         });
       });
       return form;
