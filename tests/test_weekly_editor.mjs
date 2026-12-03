@@ -204,9 +204,11 @@ test("the Deroga form sends the chosen temperature and expiry, then offers remov
   assert.equal(button("Rimuovi deroga"), null);
   button("Imposta deroga").listeners.click();
   const temperature = findElement(card.shadowRoot, (el) => el.tag === "input" && el.type === "number");
-  const expiry = findElement(card.shadowRoot, (el) => el.tag === "input" && el.type === "datetime-local");
+  const date = findElement(card.shadowRoot, (el) => el.tag === "input" && el.type === "date");
+  const expiryTime = findElement(card.shadowRoot, (el) => el.tag === "select" && el.attributes["aria-label"] === "Ora di fine deroga");
   temperature.value = "21";
-  expiry.value = "2026-12-03T15:15";
+  date.value = "2026-12-03";
+  expiryTime.value = "15:15";
   const form = findElement(card.shadowRoot, (el) => el.tag === "form");
   await form.listeners.submit({preventDefault() {}});
   assert.equal(calls.length, 1);
@@ -218,6 +220,39 @@ test("the Deroga form sends the chosen temperature and expiry, then offers remov
   await button("Rimuovi deroga").listeners.click();
   assert.equal(calls[1][1], "clear_heating_override");
   assert.ok(button("Imposta deroga"));
+});
+
+test("Deroga only offers 96 quarter-hour times, including midnight, and rejects invalid input", async () => {
+  const {card, calls, hass} = makeCard({deroga: {status: "inactive", programmed: true}});
+  findElement(card.shadowRoot, (el) => el.textContent === "Imposta deroga").listeners.click();
+  const getDate = () => findElement(card.shadowRoot, (el) => el.tag === "input" && el.type === "date");
+  const getTime = () => findElement(card.shadowRoot, (el) => el.tag === "select" && el.attributes["aria-label"] === "Ora di fine deroga");
+  const getForm = () => findElement(card.shadowRoot, (el) => el.tag === "form");
+  const expected = Array.from({length: 96}, (_, i) =>
+    String(Math.floor(i / 4)).padStart(2, "0") + ":" + String((i % 4) * 15).padStart(2, "0"));
+  assert.deepEqual(getTime().children.map((el) => el.value), ["", ...expected]);
+  assert.equal(getTime().required, true);
+  assert.equal(getDate().required, true);
+  assert.equal(findElement(card.shadowRoot, (el) => el.type === "datetime-local"), null);
+  const temp = findElement(card.shadowRoot, (el) => el.tag === "input" && el.type === "number");
+  temp.value = "20";
+  temp.listeners.input();
+  getDate().value = "2026-12-04";
+  getDate().listeners.input();
+  getTime().value = "00:00";
+  getTime().listeners.change();
+  card.render();
+  assert.equal(getDate().value, "2026-12-04");
+  assert.equal(getTime().value, "00:00");
+  getTime().value = "00:07";
+  await getForm().listeners.submit({preventDefault() {}});
+  assert.equal(calls.length, 0);
+  assert.ok(findElement(card.shadowRoot, (el) => el.textContent?.includes("intervalli di 15 minuti")));
+  assert.equal(getTime().value, "00:00");
+  await getForm().listeners.submit({preventDefault() {}});
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][2].expires_on, "2026-12-04T00:00");
+  assert.equal(calls[0][2].temperature, 20);
 });
 
 test("Deroga uses the same Cube S while the weekly sensor is unavailable", async () => {

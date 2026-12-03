@@ -128,7 +128,7 @@ Do not delete `.storage` when upgrading.
 
 ## Cube S weekly schedule editor
 
-At the top of the card, **Imposta deroga** sets a temporary temperature in AUTO. Choose a local expiry time on a quarter hour within the next 24 hours. An active override shows the temperature, expiry and **Rimuovi deroga**. The Cube S resumes its schedule when the override expires.
+At the top of the card, **Imposta deroga** sets a temporary temperature in AUTO. Choose the local expiry date and select a time from the quarter-hour dropdown (00:00, 00:15, …, 23:45), within the next 24 hours. An active override shows the temperature, expiry and **Rimuovi deroga**. The Cube S resumes its schedule when the override expires.
 
 The calendar reads the weekly schedule on startup and every three hours after a successful read. If the startup read fails, it retries after about 30 seconds. Further connection errors trigger a five-minute retry. An active Ariston rate limit takes precedence. The override controls can still use the thermostat on the same device while the weekly schedule recovers.
 
@@ -155,7 +155,7 @@ The JavaScript resource is registered automatically for **Storage-mode** dashboa
 
 ```yaml
 resources:
-  - url: /ariston_cube/ariston-cube-weekly-card.js?v=1.4.4
+  - url: /ariston_cube/ariston-cube-weekly-card.js?v=1.4.5
     type: module
 ```
 
@@ -217,7 +217,7 @@ data:
 | --- | --- |
 | Integration does not appear | Restart Home Assistant after installing; check `custom_components/ariston_cube` |
 | A command rolls back | Check `ariston_comando_esito`; for `non_confermato`, verify the actual value in the Ariston app before retrying |
-| Weekly card looks outdated or cannot edit | Update the JS resource to `?v=1.4.4`, reload the dashboard, and check that the actions are registered |
+| Weekly card looks outdated or cannot edit | Update the JS resource to `?v=1.4.5`, reload the dashboard, and check that the actions are registered |
 | An automatic gas cycle is skipped | Inspect `inspect_automatic_energy_hour_alignment`; missing source data, unavailable Recorder, or zero consumption must not trigger forced writes |
 | Historical gas totals look wrong | Preserve Recorder and `.storage` checkpoints; do not reinstall from scratch to alter statistics |
 
@@ -242,6 +242,7 @@ python -m pytest -q
 node --test tests/test_weekly_editor.mjs
 ```
 
+- [v1.4.5 release notes](docs/releases/v1.4.5.md)
 - [v1.4.4 release notes](docs/releases/v1.4.4.md)
 - [v1.4.3 release notes](docs/releases/v1.4.3.md)
 - [v1.4.2 release notes](docs/releases/v1.4.2.md)
