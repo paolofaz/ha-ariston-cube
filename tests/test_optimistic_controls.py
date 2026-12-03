@@ -48,6 +48,7 @@ def load(monkeypatch):
             self.data = None
             self.published = []
             self.update_interval = update_interval
+            self.last_update_success = True
 
         def async_update_listeners(self):
             self.published.append((
@@ -77,8 +78,6 @@ def load(monkeypatch):
     api.AristonResponseError = type("AristonResponseError", (CloudError,), {})
     commands = types.ModuleType(pkg_name + ".commands")
     commands.CommandRejected = CommandRejected
-    model = types.ModuleType(pkg_name + ".model")
-    model.parse_main_data = lambda x: x
 
     for key, item in {
         pkg_name: pkg,
@@ -88,7 +87,6 @@ def load(monkeypatch):
         "homeassistant.helpers.update_coordinator": update,
         pkg_name + ".api": api,
         pkg_name + ".commands": commands,
-        pkg_name + ".model": model,
     }.items():
         monkeypatch.setitem(sys.modules, key, item)
     spec = importlib.util.spec_from_file_location(
@@ -146,6 +144,18 @@ def test_saved_polling_interval_and_live_change(monkeypatch, minutes):
     asyncio.run(coord.async_update_options(None, entry))
     assert coord.update_interval.total_seconds() == 480
     assert coord.client is client
+
+
+def test_weekly_card_override_uses_only_available_cloud_data(monkeypatch):
+    mod, _, _, _ = load(monkeypatch)
+    coord = make_coordinator(mod, object())
+    coord.data["ZoneDeroga"] = {"value": 21, "expiresOn": "2026-12-03T15:15:00"}
+    assert coord.heating_override == {
+        "status": "active", "programmed": True,
+        "temperature_c": 21.0, "expires_on": "2026-12-03T15:15:00",
+    }
+    coord.last_update_success = False
+    assert coord.heating_override == {"status": "unavailable"}
 
 
 def test_manual_auto_immediately_previews_without_mutating_verified_cloud(monkeypatch):

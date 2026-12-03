@@ -14,7 +14,8 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .api import AristonAuthError, AristonClient, AristonError, AristonResponseError
 from .commands import CommandRejected
 from .const import CONF_PLANT_ID, CONF_POLL_INTERVAL_MINUTES, DEFAULT_POLL_INTERVAL_MINUTES, DOMAIN
-from .model import parse_main_data
+from .model import parse_heating_override, parse_main_data
+from .states import enum_code
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,6 +46,17 @@ class AristonCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
     async def async_update_options(self, _hass, entry) -> None:
         """Apply the new cadence without recreating the client or cooldown."""
         self.update_interval = _poll_interval(entry)
+
+    @property
+    def heating_override(self) -> dict[str, Any]:
+        """Publish the last verified override and whether AUTO is active."""
+        if not self.last_update_success:
+            return {"status": "unavailable"}
+        snapshot = self.data or {}
+        return {
+            **parse_heating_override(snapshot.get("ZoneDeroga")),
+            "programmed": enum_code(snapshot.get("ZoneMode")) == 3,
+        }
 
     @property
     def display_data(self) -> dict[str, dict[str, Any]]:

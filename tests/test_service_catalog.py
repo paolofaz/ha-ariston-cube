@@ -19,7 +19,9 @@ READ_ONLY_GAS = {
     "inspect_energy_hour_alignment",
     "inspect_automatic_energy_hour_alignment",
 }
-PUBLIC = WEEKLY | READ_ONLY_GAS | {"inspect_heating_override"}
+PUBLIC = WEEKLY | READ_ONLY_GAS | {
+    "inspect_heating_override", "set_heating_override", "clear_heating_override",
+}
 DEPRECATED = {
     "preview_weekly_slice", "probe_weekly_methods",
     "test_write_weekly_slice", "preview_energy_hour_alignment",

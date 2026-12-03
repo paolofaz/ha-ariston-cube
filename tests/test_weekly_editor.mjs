@@ -22,7 +22,7 @@ const initial = {
 
 function makeCard({
   enabled = true, approve = true, writeError = null,
-  newEditor = false, cloneEditor = false
+  newEditor = false, cloneEditor = false, deroga = null
 } = {}) {
   class Element {
     constructor(tag = "custom") {
@@ -69,16 +69,26 @@ function makeCard({
   card.setConfig({entity: "sensor.cube_weekly", title: "Settimana Cube S"});
   const calls = [];
   const hass = {
-    states: {"sensor.cube_weekly": {state: "Disponibile", attributes: {...initial, entry_id: "plant-entry-a"}}},
+    states: {"sensor.cube_weekly": {state: "Disponibile", attributes: {...initial, entry_id: "plant-entry-a", deroga}}},
     services: enabled ? {ariston_cube: {
       preview_weekly_change: {},
       write_weekly_change: {},
       ...(cloneEditor ? {preview_weekly_clone: {}, clone_weekly_days: {}} : {}),
+      ...(deroga ? {set_heating_override: {}, clear_heating_override: {}} : {}),
     }} : {},
     async callService(...args) {
       assert.equal(args[2].entry_id, "plant-entry-a", "Target the selected schedule sensor entry");
       calls.push(args);
       const service = args[1];
+      if (service === "set_heating_override" || service === "clear_heating_override") {
+        if (writeError) throw new Error(writeError);
+        const status = service === "set_heating_override" ? "active" : "inactive";
+        const response = status === "active"
+          ? {status, programmed: true, temperature_c: args[2].temperature, expires_on: args[2].expires_on}
+          : {status, programmed: true};
+        hass.states["sensor.cube_weekly"].attributes.deroga = response;
+        return {response};
+      }
       if (service === "preview_weekly_clone") {
         const {source_day, destinations} = args[2];
         const dayNames = [
@@ -172,6 +182,48 @@ function makeCard({
   card.hass = hass;
   return {card, calls, hass, browser};
 }
+
+function findElement(node, predicate) {
+  if (predicate(node)) return node;
+  for (const child of node.children) {
+    const match = findElement(child, predicate);
+    if (match) return match;
+  }
+  return null;
+}
+
+test("the Deroga form sends the chosen temperature and expiry, then offers removal", async () => {
+  const {card, calls} = makeCard({deroga: {status: "inactive", programmed: true}});
+  const button = (label) => findElement(card.shadowRoot, (el) => el.tag === "button" && el.textContent === label);
+  assert.equal(button("Rimuovi deroga"), null);
+  button("Imposta deroga").listeners.click();
+  const temperature = findElement(card.shadowRoot, (el) => el.tag === "input" && el.type === "number");
+  const expiry = findElement(card.shadowRoot, (el) => el.tag === "input" && el.type === "datetime-local");
+  temperature.value = "21";
+  expiry.value = "2026-12-03T15:15";
+  const form = findElement(card.shadowRoot, (el) => el.tag === "form");
+  await form.listeners.submit({preventDefault() {}});
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][1], "set_heating_override");
+  assert.equal(calls[0][2].temperature, 21);
+  assert.equal(calls[0][2].expires_on, "2026-12-03T15:15");
+  assert.ok(findElement(card.shadowRoot, (el) => el.textContent?.includes("21 °C fino alle 15:15")));
+  assert.equal(button("Imposta deroga"), null);
+  await button("Rimuovi deroga").listeners.click();
+  assert.equal(calls[1][1], "clear_heating_override");
+  assert.ok(button("Imposta deroga"));
+});
+
+test("a failed removal leaves the active override visible", async () => {
+  const {card, calls} = makeCard({writeError: "Deroga non confermata", deroga: {
+    status: "active", programmed: true, temperature_c: 21, expires_on: "2026-12-03T15:15:00",
+  }});
+  const findText = (text) => findElement(card.shadowRoot, (el) => el.textContent === text);
+  await findText("Rimuovi deroga").listeners.click();
+  assert.equal(calls.length, 1);
+  assert.ok(findText("Rimuovi deroga"));
+  assert.ok(findText("Deroga non confermata"));
+});
 
 test("stable without experimental services remains a readable timeline", () => {
   const {card} = makeCard({enabled: false});

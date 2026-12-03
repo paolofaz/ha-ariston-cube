@@ -150,7 +150,7 @@ The JavaScript resource is registered automatically for **Storage-mode** dashboa
 
 ```yaml
 resources:
-  - url: /ariston_cube/ariston-cube-weekly-card.js?v=1.4.2
+  - url: /ariston_cube/ariston-cube-weekly-card.js?v=1.4.4-beta.2
     type: module
 ```
 
@@ -209,7 +209,7 @@ data:
 | --- | --- |
 | Integration does not appear | Restart Home Assistant after installing; check `custom_components/ariston_cube` |
 | A command rolls back | Check `ariston_comando_esito`; for `non_confermato`, verify the actual value in the Ariston app before retrying |
-| Weekly card looks outdated or cannot edit | Update the JS resource to `?v=1.4.2`, reload the dashboard, and check that the actions are registered |
+| Weekly card looks outdated or cannot edit | Update the JS resource to `?v=1.4.4-beta.2`, reload the dashboard, and check that the actions are registered |
 | An automatic gas cycle is skipped | Inspect `inspect_automatic_energy_hour_alignment`; missing source data, unavailable Recorder, or zero consumption must not trigger forced writes |
 | Historical gas totals look wrong | Preserve Recorder and `.storage` checkpoints; do not reinstall from scratch to alter statistics |
 

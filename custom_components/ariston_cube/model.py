@@ -26,6 +26,7 @@ ZONE_IDS = frozenset((
     "ZoneMode",
     "ZoneComfortTemp",
     "ZoneEconomyTemp",
+    "ZoneDeroga",
 ))
 
 
@@ -81,6 +82,12 @@ def parse_main_data(payload: Any, zone: int = 1) -> dict[str, dict[str, Any]]:
         for key in ("min", "max", "step", "unit", "options"):
             if key in item:
                 parsed[key] = item[key]
+        if identifier == "ZoneDeroga":
+            for key in ("expiresOn", "readOnly", "error", "invalid"):
+                if key in item:
+                    parsed[key] = item[key]
+            if identifier in values:
+                parsed["invalid"] = True
         if isinstance(item.get("options"), list) and isinstance(item.get("optTexts"), list):
             try:
                 option_index = [str(opt) for opt in item["options"]].index(str(item["value"]))
@@ -107,22 +114,12 @@ def as_temperature(record: dict[str, Any] | None) -> float | None:
         return None
 
 
-def parse_heating_override(payload: dict[str, Any]) -> dict[str, Any]:
+def parse_heating_override(record: dict[str, Any] | None) -> dict[str, Any]:
     """Return only the reported waiver state, temperature and expiration."""
-    items = payload.get("items")
-    if not isinstance(items, list):
+    if not record or record.get("error") or record.get("invalid"):
         return {"status": "unavailable"}
-    records = [
-        item for item in items
-        if isinstance(item, dict)
-        and item.get("id") == "ZoneDeroga"
-        and item.get("zone", item.get("zn")) in (1, "1")
-    ]
-    if len(records) != 1:
-        return {"status": "unavailable"}
-    (record,) = records
     temperature = as_temperature(record)
-    if record.get("error") or record.get("invalid") or temperature is None or temperature < 0:
+    if temperature is None or temperature < 0:
         return {"status": "unavailable"}
     if temperature == 0:
         return {"status": "inactive"}
