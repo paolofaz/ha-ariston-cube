@@ -25,8 +25,9 @@ Other Ariston models and multi-zone installations are not guaranteed.
 - Two long-lived cumulative heating/DHW gas meters using physical **Smc**
   measurements, plus guarded automatic two-hour bucket alignment for the
   Energy dashboard, at :15 past odd local hours.
-- Six essential actions: four for weekly editing, two for read-only gas
-  diagnostics. The automatic gas corrections run internally.
+- Four actions for weekly editing, two read-only gas diagnostics, and one
+  read-only action to check the heating override reported by Ariston NET.
+  The automatic gas corrections run internally.
 
 ## Install
 

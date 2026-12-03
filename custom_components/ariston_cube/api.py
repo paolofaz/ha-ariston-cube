@@ -156,7 +156,9 @@ class AristonClient:
             self._features[plant_id] = features
         return self._features[plant_id]
 
-    async def async_read_main(self, plant_id: str) -> dict[str, Any]:
+    async def async_read_main(
+        self, plant_id: str, *, include_heating_override: bool = False
+    ) -> dict[str, Any]:
         """Read status; refresh expired token at most once."""
         async with self._lock:
             if not self._token:
@@ -164,9 +166,12 @@ class AristonClient:
             for attempt in range(2):
                 try:
                     features = await self._load_features(plant_id)
+                    request = make_main_request(features)
+                    if include_heating_override:
+                        request["items"].append({"id": "ZoneDeroga", "zn": 1})
                     result = await self._request(
                         "POST", f"/api/v2/remote/dataItems/{plant_id}/get?umsys=si",
-                        json_body=make_main_request(features),
+                        json_body=request,
                     )
                     if not isinstance(result, dict):
                         raise AristonResponseError("Unexpected dataItems reply")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 PLANT_IDS = frozenset((
@@ -104,6 +105,36 @@ def as_temperature(record: dict[str, Any] | None) -> float | None:
         return value
     except (TypeError, ValueError, OverflowError):
         return None
+
+
+def parse_heating_override(payload: dict[str, Any]) -> dict[str, Any]:
+    """Return only the reported waiver state, temperature and expiration."""
+    items = payload.get("items")
+    if not isinstance(items, list):
+        return {"status": "unavailable"}
+    records = [
+        item for item in items
+        if isinstance(item, dict)
+        and item.get("id") == "ZoneDeroga"
+        and item.get("zone", item.get("zn")) in (1, "1")
+    ]
+    if len(records) != 1:
+        return {"status": "unavailable"}
+    (record,) = records
+    temperature = as_temperature(record)
+    if record.get("error") or record.get("invalid") or temperature is None or temperature < 0:
+        return {"status": "unavailable"}
+    if temperature == 0:
+        return {"status": "inactive"}
+
+    raw_expires_on = record.get("expiresOn")
+    expires_on = None
+    if isinstance(raw_expires_on, str) and "T" in raw_expires_on:
+        try:
+            expires_on = datetime.fromisoformat(raw_expires_on).isoformat()
+        except ValueError:
+            pass
+    return {"status": "active", "temperature_c": temperature, "expires_on": expires_on}
 
 
 def as_boolean(record: dict[str, Any] | None) -> bool | None:

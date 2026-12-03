@@ -79,3 +79,29 @@ jobs:
             exit 0
           fi
           gh release create "v${VERSION}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Ariston Cube ${VERSION}" --notes-file "$NOTES"
+
+  deroga-prerelease:
+    name: Publish Deroga beta after validation
+    needs: [tests, hassfest]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feat/deroga-read-only'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish v1.4.4-beta.1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/feat/deroga-read-only" --jq '.object.sha')" = "$GITHUB_SHA" || exit 0
+          VERSION="$(python -c 'import json; print(json.load(open("custom_components/ariston_cube/manifest.json"))["version"])')"
+          test "$VERSION" = "1.4.4-beta.1"
+          if gh release view "v${VERSION}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            exit 0
+          fi
+          gh release create "v${VERSION}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --title "Ariston Cube ${VERSION}" --notes-file "docs/releases/v${VERSION}.md"

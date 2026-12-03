@@ -14,6 +14,7 @@ if PACKAGE not in sys.modules:
     package.__path__ = [str(ROOT)]
     sys.modules[PACKAGE] = package
 api = importlib.import_module(f"{PACKAGE}.api")
+model = importlib.import_module(f"{PACKAGE}.model")
 
 
 class Response:
@@ -71,7 +72,43 @@ def test_mobile_login_then_plant_discovery_then_read():
     assert method == "POST" and "/dataItems/GW123/get?" in url
     assert opts["headers"]["ar.authToken"] == "TEST_TOKEN"
     assert {"id": "ZoneMeasuredTemp", "zn": 1} in opts["json"]["items"]
+    assert {"id": "ZoneDeroga", "zn": 1} not in opts["json"]["items"]
     assert all("/R2/Account/Login" not in url for _, url, _ in session.calls)
+
+
+def test_read_heating_override_adds_the_waiver_item_to_the_read_request():
+    session = Session(Response({
+        "items": [{
+            "id": "ZoneDeroga", "zone": 1, "value": 17,
+            "expiresOn": "2026-12-03T17:30:00", "private": "do not return",
+        }],
+    }))
+    client = api.AristonClient(session, "user", "secret")
+    client._token = "TEST_TOKEN"
+    client._features["GW123"] = {"zones": [{"num": 1}]}
+
+    raw = run(client.async_read_main("GW123", include_heating_override=True))
+    assert model.parse_heating_override(raw) == {
+        "status": "active", "temperature_c": 17.0, "expires_on": "2026-12-03T17:30:00",
+    }
+    (method, url, options), = session.calls
+    assert method == "POST"
+    assert url.endswith("/dataItems/GW123/get?umsys=si")
+    assert {"id": "ZoneDeroga", "zn": 1} in options["json"]["items"]
+    assert options["json"]["useCache"] is False
+
+
+@pytest.mark.parametrize(("item", "expected"), [
+    ({"zone": 1, "value": 0.0}, {"status": "inactive"}),
+    ({"zone": 2, "value": 17}, {"status": "unavailable"}),
+    ({"zone": 1, "invalid": True, "value": 17}, {"status": "unavailable"}),
+    (
+        {"zone": 1, "value": 17, "expiresOn": "private text"},
+        {"status": "active", "temperature_c": 17.0, "expires_on": None},
+    ),
+])
+def test_read_heating_override_handles_missing_or_invalid_fields(item, expected):
+    assert model.parse_heating_override({"items": [{"id": "ZoneDeroga", **item}]}) == expected
 
 
 def test_login_403_produces_mobile_login_stage():
