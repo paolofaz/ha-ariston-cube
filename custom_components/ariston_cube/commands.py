@@ -5,15 +5,85 @@ No automatic changes, and no schedule/plant/DHW mode writes.
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 import math
 from typing import Any
 
-from .model import as_temperature
+from .model import as_temperature, parse_heating_override
 from .states import enum_code
 
 
 class CommandRejected(ValueError):
     """Cannot safely construct a command using the available cloud snapshot."""
+
+
+def parse_override_expiration(value: str, now: datetime) -> datetime:
+    """Validate the local quarter-hour expiry supported by the Ariston app."""
+    try:
+        expiry = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise CommandRejected("Data oppure ora di fine non valida") from exc
+    local_now = now.replace(tzinfo=None)
+    if (
+        "T" not in value or expiry.tzinfo is not None
+        or expiry.minute % 15 or expiry.second or expiry.microsecond
+    ):
+        raise CommandRejected("Scegli una scadenza con intervalli di 15 minuti")
+    if not local_now < expiry <= local_now + timedelta(days=1):
+        raise CommandRejected("La deroga deve terminare nelle prossime 24 ore")
+    return expiry
+
+
+def build_override_request(
+    snapshot: dict[str, dict[str, Any]],
+    temperature: float | None,
+    expires_on: datetime | None,
+) -> dict[str, Any] | None:
+    """Build the dedicated mobile API request from confirmed zone state."""
+    record = snapshot.get("ZoneDeroga") or {}
+    current = parse_heating_override(record)
+    if current["status"] == "unavailable" or record.get("readOnly") is True:
+        raise CommandRejected("Deroga non disponibile per questa zona")
+    if enum_code(snapshot.get("ZoneMode")) != 3:
+        raise CommandRejected("Attiva il programma automatico per usare la deroga")
+
+    inactive = {"exp": "1970-01-01T00:00"}
+    if temperature is None:
+        if current["status"] == "inactive":
+            return None
+        if current["expires_on"] is None:
+            raise CommandRejected("Ariston non ha indicato la scadenza della deroga attiva")
+        previous = datetime.fromisoformat(current["expires_on"])
+        previous_values = {
+            "temp": current["temperature_c"],
+            "exp": previous.isoformat(timespec="auto" if previous.second else "minutes"),
+        }
+        return {
+            "new": previous_values,
+            "old": {**previous_values, "enab": True},
+        }
+
+    if current["status"] != "inactive":
+        raise CommandRejected("È già attiva una deroga")
+    if enum_code(snapshot.get("PlantMode")) not in (1, 2):
+        raise CommandRejected("Attiva il riscaldamento per usare la deroga")
+    if expires_on is None or expires_on.tzinfo is not None:
+        raise CommandRejected("Indica la data e l’ora locale di fine")
+
+    lower = as_temperature({"value": record.get("min")})
+    upper = as_temperature({"value": record.get("max")})
+    step = as_temperature({"value": record.get("step")})
+    if lower is None or upper is None or lower >= upper or step is None or step <= 0:
+        raise CommandRejected("Ariston non ha indicato i limiti di temperatura della deroga")
+    if isinstance(temperature, bool) or not max(10, lower) <= temperature <= min(30, upper):
+        raise CommandRejected("La temperatura è fuori dai limiti della zona")
+    steps = (temperature - lower) / step
+    if not math.isclose(steps, round(steps), abs_tol=1e-5):
+        raise CommandRejected("La temperatura non rispetta l’incremento della zona")
+    return {
+        "new": {"enab": True, "temp": temperature, "exp": expires_on.isoformat(timespec="minutes")},
+        "old": inactive,
+    }
 
 
 # Zone must be explicitly pinned, rather than inferred from a parsed string.

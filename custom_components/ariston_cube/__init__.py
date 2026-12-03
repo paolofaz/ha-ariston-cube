@@ -28,19 +28,16 @@ _PREVIEW_SERVICE = "preview_weekly_change"
 
 
 async def async_setup(hass, config) -> bool:
-    """Register only six supported services: four Cube S, two gas reads.
-
-    Obsolete experiment/probe endpoints and manual gas-statistics writes are
-    intentionally NOT registered in 1.3. The weekly card uses only these
-    production services. The independent automatic gas aligner is unchanged.
-    """
+    """Register weekly program actions and read-only inspections."""
     import voluptuous as vol
     from homeassistant.core import SupportsResponse
     from homeassistant.exceptions import HomeAssistantError
     from homeassistant.config_entries import ConfigEntryState
+    from homeassistant.util import dt as dt_util
     from .api import AristonError
-    from .commands import CommandRejected
+    from .commands import CommandRejected, parse_override_expiration
     from .energy_alignment import AlignmentRejected, EnergyHourAligner
+    from .model import parse_heating_override, parse_main_data
 
     def get_coordinator(call):
         entries = [
@@ -222,6 +219,32 @@ async def async_setup(hass, config) -> bool:
             }
         return runner.status()
 
+    async def inspect_heating_override(call):
+        """Read the real zone waiver from Ariston NET."""
+        coordinator = get_coordinator(call)
+        try:
+            response = await coordinator.client.async_read_main(coordinator.plant_id)
+        except AristonError as exc:
+            raise HomeAssistantError(str(exc)) from exc
+        return parse_heating_override(parse_main_data(response).get("ZoneDeroga"))
+
+    async def change_heating_override(call):
+        """Set or remove a waiver and propagate the verified zone state."""
+        coordinator = get_coordinator(call)
+        data = call.data
+        try:
+            expiry = (
+                parse_override_expiration(data["expires_on"], dt_util.now())
+                if "expires_on" in data else None
+            )
+            confirmed = await coordinator.client.async_set_heating_override(
+                coordinator.plant_id, data.get("temperature"), expiry
+            )
+        except (AristonError, CommandRejected) as exc:
+            raise HomeAssistantError(str(exc)) from exc
+        coordinator.async_set_updated_data(confirmed)
+        return parse_heating_override(confirmed.get("ZoneDeroga"))
+
     hass.services.async_register(
         DOMAIN, "inspect_energy_hour_alignment", inspect_energy_hour,
         schema=vol.Schema({vol.Required("target_start"): str, vol.Optional("entry_id"): str}),
@@ -233,6 +256,25 @@ async def async_setup(hass, config) -> bool:
         schema=vol.Schema({vol.Optional("entry_id"): str}),
         supports_response=SupportsResponse.ONLY,
     )
+    hass.services.async_register(
+        DOMAIN, "inspect_heating_override", inspect_heating_override,
+        schema=vol.Schema({vol.Optional("entry_id"): str}),
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN, "set_heating_override", change_heating_override,
+        schema=vol.Schema({
+            vol.Optional("entry_id"): str,
+            vol.Required("temperature"): vol.All(vol.Coerce(float), vol.Range(min=10, max=30)),
+            vol.Required("expires_on"): str,
+        }),
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN, "clear_heating_override", change_heating_override,
+        schema=vol.Schema({vol.Optional("entry_id"): str}),
+        supports_response=SupportsResponse.ONLY,
+    )
     return True
 
 
@@ -241,7 +283,7 @@ PLATFORMS = (Platform.SENSOR, Platform.BINARY_SENSOR, Platform.CLIMATE, Platform
 
 async def async_setup_entry(hass, entry) -> bool:
     """Use a token-authenticated client and fetch the initial snapshot."""
-    _LOGGER.info("Ariston Cube 1.4.3 starting; platforms=%s", ", ".join(str(getattr(p, "value", p)) for p in PLATFORMS))
+    _LOGGER.info("Ariston Cube 1.4.4 starting; platforms=%s", ", ".join(str(getattr(p, "value", p)) for p in PLATFORMS))
     session = async_get_clientsession(hass)
     # Cookie-based R2 login must never share the mobile bearer-token session.
     web_session = async_create_clientsession(hass, cookie_jar=aiohttp.CookieJar())
@@ -280,7 +322,7 @@ async def async_setup_entry(hass, entry) -> bool:
     _LOGGER.info(
         "Ariston Cube Energy-hour automatic alignment enabled at odd local hours :15"
     )
-    _LOGGER.info("Ariston Cube 1.4.3 platform setup dispatched")
+    _LOGGER.info("Ariston Cube 1.4.4 platform setup dispatched")
     return True
 
 

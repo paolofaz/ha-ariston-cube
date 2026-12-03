@@ -8,13 +8,14 @@ from typing import Any
 
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api import AristonError
+from .api import AristonConnectionError, AristonError
 from .weekly_program import parse_weekly_program
 
 _LOGGER = logging.getLogger(__name__)
 
-# A weekly time plan rarely changes. Do not add requests to 60s boiler polling.
 SCHEDULE_REFRESH_INTERVAL = timedelta(hours=3)
+INITIAL_RETRY_SECONDS = 30
+SCHEDULE_RECOVERY_SECONDS = 300
 
 
 class AristonWeeklyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -34,7 +35,19 @@ class AristonWeeklyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             result = await self.client.async_read_weekly_program(self.plant_id)
             return parse_weekly_program(result)
         except (AristonError, ValueError) as exc:
-            raise UpdateFailed("Unable to read Cube S weekly programme") from exc
+            remaining = self.client.rate_limit.remaining_seconds()
+            retry_after = None
+            if remaining > 0:
+                # HA schedules from the current whole second. Round past the cooldown.
+                retry_after = remaining + 1
+            elif self.data is None and self.last_update_success:
+                # The initial background read has no schedule to display yet.
+                retry_after = INITIAL_RETRY_SECONDS
+            elif isinstance(exc, AristonConnectionError):
+                retry_after = SCHEDULE_RECOVERY_SECONDS
+            raise UpdateFailed(
+                f"Unable to read Cube S weekly programme: {exc}", retry_after=retry_after
+            ) from exc
 
 
 

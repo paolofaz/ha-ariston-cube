@@ -14,10 +14,10 @@
   const css = [
     ":host{display:block;color:var(--primary-text-color)}",
     "ha-card{display:block;padding:20px 18px}",
-    ".heading{display:flex;align-items:center;justify-content:space-between;gap:12px}",
+    ".heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0 14px}",
     "h2{font-size:1.12rem;font-weight:600;margin:0 0 4px}",
     ".subtitle,.footer,.times{color:var(--secondary-text-color);font-size:.75rem}",
-    ".subtitle{margin:0 0 14px}.footer{margin:16px 0 0}",
+    ".subtitle{margin:0}.footer{margin:16px 0 0}",
     ".axis{margin:4px 0 8px 49px;display:flex;justify-content:space-between;font-size:.73rem;color:var(--secondary-text-color)}",
     ".day{display:grid;grid-template-columns:38px minmax(0,1fr);align-items:center;column-gap:11px;padding:9px 0;border-top:1px solid var(--divider-color)}",
     ".day.today .name{font-weight:700;color:var(--primary-color)}",
@@ -37,6 +37,10 @@
     ".btn{border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--primary-text-color);padding:8px 12px;border-radius:8px;cursor:pointer;font:inherit}",
     ".btn.primary{background:var(--primary-color);color:var(--text-primary-color,#fff);border-color:var(--primary-color)}",
     ".btn:disabled{opacity:.48;cursor:not-allowed}",
+    ".deroga{border-bottom:1px solid var(--divider-color);margin:12px 0 0;padding-bottom:14px}",
+    ".deroga-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}",
+    ".deroga form{margin-top:12px}",
+    ".deroga-summary{font-size:.85rem}",
     ".editor{margin-top:16px;padding:14px;border:1px solid var(--divider-color);border-radius:10px}",
     ".editor h3{margin:0 0 12px;font-size:.98rem}",
     ".clone-targets{border:1px solid var(--divider-color);border-radius:8px;margin:12px 0;padding:12px}",
@@ -157,6 +161,11 @@
       this.message = "";
       this.messageKind = "";
       this.displayedSchedule = "";
+      this.derogaEditing = false;
+      this.derogaPending = false;
+      this.derogaTemperature = "";
+      this.derogaExpiresOn = "";
+      this.derogaMessage = "";
       if (this.homeAssistant) this.render();
     }
     set hass(value) {
@@ -189,6 +198,144 @@
       return Boolean(this._canEdit
         && services.preview_weekly_clone && services.clone_weekly_days);
     }
+    get _hasDerogaServices() {
+      const services = this.homeAssistant?.services?.ariston_cube || {};
+      return Boolean(services.set_heating_override && services.clear_heating_override
+        && typeof this.homeAssistant.callService === "function");
+    }
+
+    get _derogaSource() {
+      const {states, entities} = this.homeAssistant;
+      const weekly = states?.[this.config.entity];
+      if (this._entryId && weekly.attributes.deroga) return weekly.attributes;
+
+      // HA drops the weekly sensor's attributes while its independent read is unavailable.
+      const registryEntry = entities?.[this.config.entity];
+      if (registryEntry?.platform !== "ariston_cube" || !registryEntry.device_id) return null;
+      const climates = Object.values(entities).filter((entry) =>
+        entry.device_id === registryEntry.device_id && entry.platform === "ariston_cube"
+        && entry.entity_id.startsWith("climate."));
+      if (climates.length !== 1) return null;
+      const climate = states?.[climates[0].entity_id];
+      const attributes = climate?.attributes;
+      return climate && !["unknown", "unavailable"].includes(climate.state)
+        && typeof attributes?.entry_id === "string" && attributes.entry_id && attributes.deroga
+        ? attributes : null;
+    }
+
+    async _changeDeroga(service, payload) {
+      const source = this._derogaSource;
+      if (this.derogaPending || !this._hasDerogaServices || !source?.deroga?.programmed) return;
+      this.derogaPending = true;
+      this.derogaMessage = "";
+      this.render();
+      try {
+        await this._invoke(service, payload, source.entry_id);
+        this.derogaEditing = false;
+        this.derogaTemperature = "";
+        this.derogaExpiresOn = "";
+      } catch (error) {
+        this.derogaMessage = error?.message || "Modifica della deroga non confermata";
+      } finally {
+        this.derogaPending = false;
+        this.render();
+      }
+    }
+
+    _renderDeroga(card, state) {
+      if (!this._hasDerogaServices) return;
+      const section = el("section", "deroga");
+      section.setAttribute("aria-label", "Deroga riscaldamento");
+      const row = el("div", "deroga-row");
+      section.append(row);
+      if (state?.status === "active") {
+        const expiry = state.expires_on?.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/);
+        const degrees = new Intl.NumberFormat("it-IT", {maximumFractionDigits: 2})
+          .format(state.temperature_c);
+        const summary = expiry
+          ? `Deroga attiva · ${degrees} °C fino alle ${expiry[4]} del ${expiry[3]}/${expiry[2]}`
+          : `Deroga attiva · ${degrees} °C · Scadenza non disponibile`;
+        row.append(el("span", "deroga-summary", summary));
+        const remove = el("button", "btn", "Rimuovi deroga");
+        remove.type = "button";
+        remove.disabled = this.derogaPending || !state.programmed || !expiry;
+        remove.addEventListener("click", () => this._changeDeroga("clear_heating_override", {}));
+        row.append(remove);
+      } else if (state?.status === "inactive") {
+        row.append(el("span", "deroga-summary",
+          state.programmed ? "Nessuna deroga attiva" : "Deroga disponibile in automatico"));
+        if (state.programmed && !this.derogaEditing) {
+          const set = el("button", "btn", "Imposta deroga");
+          set.type = "button";
+          set.disabled = this.derogaPending;
+          set.addEventListener("click", () => {
+            this.derogaEditing = true;
+            this.derogaMessage = "";
+            this.render();
+          });
+          row.append(set);
+        }
+        if (state.programmed && this.derogaEditing) section.append(this._derogaForm());
+      } else {
+        row.append(el("span", "deroga-summary", "Stato della deroga non disponibile"));
+      }
+      if (this.derogaPending || this.derogaMessage) {
+        const message = el("p", this.derogaMessage ? "message error" : "message",
+          this.derogaMessage || "Verifica con Ariston in corso…");
+        message.setAttribute("role", "status");
+        section.append(message);
+      }
+      card.append(section);
+    }
+
+    _derogaForm() {
+      const form = el("form");
+      const fields = el("div", "fields");
+      const tempLabel = el("label", "field", "Temperatura (°C)");
+      const temperature = el("input");
+      temperature.type = "number";
+      temperature.min = "10";
+      temperature.max = "30";
+      temperature.step = "0.5";
+      temperature.required = true;
+      temperature.disabled = this.derogaPending;
+      temperature.value = this.derogaTemperature;
+      temperature.addEventListener("input", () => {this.derogaTemperature = temperature.value;});
+      tempLabel.append(temperature);
+
+      const expiryLabel = el("label", "field", "Fino a");
+      const expiry = el("input");
+      expiry.type = "datetime-local";
+      expiry.step = "900";
+      expiry.required = true;
+      expiry.disabled = this.derogaPending;
+      expiry.value = this.derogaExpiresOn;
+      expiry.addEventListener("input", () => {this.derogaExpiresOn = expiry.value;});
+      expiryLabel.append(expiry);
+      fields.append(tempLabel, expiryLabel);
+
+      const buttons = el("div", "buttons");
+      const submit = el("button", "btn primary", "Conferma deroga");
+      submit.type = "submit";
+      submit.disabled = this.derogaPending;
+      const cancel = el("button", "btn", "Annulla");
+      cancel.type = "button";
+      cancel.disabled = this.derogaPending;
+      cancel.addEventListener("click", () => {
+        this.derogaEditing = false;
+        this.derogaMessage = "";
+        this.render();
+      });
+      buttons.append(submit, cancel);
+      form.append(fields, buttons);
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        return this._changeDeroga("set_heating_override", {
+          temperature: Number(temperature.value), expires_on: expiry.value,
+        });
+      });
+      return form;
+    }
     _invalidatePreview() {
       this.preview = null;
       this.previewRequest = null;
@@ -219,10 +366,9 @@
       this.key = "";
       this.render();
     }
-    async _invoke(service, data) {
+    async _invoke(service, data, entryId = this._entryId) {
       // Home Assistant's callService signature includes notifyOnError as the
       // fifth argument and returnResponse as the SIXTH argument.
-      const entryId = this._entryId;
       if (!entryId) throw new Error("Impianto Ariston non disponibile; nessuna modifica inviata.");
       const result = await this.homeAssistant.callService(
         "ariston_cube", service, {...data, entry_id: entryId}, undefined, false, true
@@ -651,6 +797,8 @@
       if (!this.homeAssistant || !this.config) return;
       const state = this.homeAssistant.states?.[this.config.entity];
       const values = DAYS.map((d) => state?.attributes?.[d[0]]);
+      const source = this._derogaSource;
+      const deroga = source?.deroga;
       const scheduleKey = JSON.stringify(values);
       if (this.preview && this.displayedSchedule && this.displayedSchedule !== scheduleKey) {
         this._invalidatePreview(); // A live schedule update invalidates approval.
@@ -660,7 +808,8 @@
         this.editing, this.dayIndex, this.operation, this.fromTime, this.toTime,
         this.endTime, this.preset, this.cloneTargets,
         Boolean(this.preview), this.pending, this.blocked,
-        this.message, this.messageKind, this._canEdit]);
+        this.message, this.messageKind, this._canEdit, deroga, source?.entry_id, this._hasDerogaServices,
+        this.derogaEditing, this.derogaPending, this.derogaMessage]);
       if (this.key === current) return;
       this.key = current;
       const weekly = values.map(parseDay);
@@ -668,8 +817,10 @@
       const root = this.shadowRoot;
       const style = el("style"); style.textContent = css;
       const haCard = el("ha-card");
+      haCard.append(el("h2", "", this.config.title));
+      this._renderDeroga(haCard, deroga);
       const heading = el("div", "heading");
-      heading.append(el("h2", "", this.config.title));
+      heading.append(el("p", "subtitle", "Programmazione reale del Cube S"));
       if (this._canEdit) {
         const toggle = el("button", "btn", this.editing ? "Chiudi editor" : "Modifica fasce");
         toggle.type = "button";
@@ -678,8 +829,12 @@
         heading.append(toggle);
       }
       haCard.append(heading);
-      haCard.append(el("p", "subtitle", "Programmazione reale del Cube S"));
-      if (!state) haCard.append(el("p", "subtitle", "Sensore non disponibile: " + this.config.entity));
+      if (!state || ["unknown", "unavailable"].includes(state.state)) {
+        haCard.append(el("p", "subtitle", state ? "Programma settimanale in attesa di aggiornamento."
+          : "Sensore non disponibile: " + this.config.entity));
+        root.replaceChildren(style, haCard);
+        return;
+      }
       const axis = el("div", "axis");
       for (const hour of ["00", "06", "12", "18", "24"]) axis.append(el("span", "", hour));
       haCard.append(axis);

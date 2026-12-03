@@ -19,7 +19,9 @@ READ_ONLY_GAS = {
     "inspect_energy_hour_alignment",
     "inspect_automatic_energy_hour_alignment",
 }
-PUBLIC = WEEKLY | READ_ONLY_GAS
+PUBLIC = WEEKLY | READ_ONLY_GAS | {
+    "inspect_heating_override", "set_heating_override", "clear_heating_override",
+}
 DEPRECATED = {
     "preview_weekly_slice", "probe_weekly_methods",
     "test_write_weekly_slice", "preview_energy_hour_alignment",
@@ -27,7 +29,7 @@ DEPRECATED = {
 }
 
 
-def test_yaml_declares_exactly_six_actions_without_old_test_badges():
+def test_yaml_declares_only_supported_actions_without_old_test_badges():
     source = (INTEGRATION / "services.yaml").read_text()
     names = set(re.findall(r"^([a-z][a-z_]+):\s*$", source, re.M))
     assert names == PUBLIC

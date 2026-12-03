@@ -1,4 +1,4 @@
-# Home Assistant 1.3 — soltanto le azioni utilizzate dall'integrazione.
+# Azioni di Ariston Cube per Home Assistant.
 # Tutte le operazioni di scrittura della settimana richiedono prima una
 # anteprima valida, poi fingerprint e autorizzazione esplicita.
 # Nessuna azione qui permette di scrivere manualmente statistiche gas.
@@ -234,6 +234,58 @@ inspect_automatic_energy_hour_alignment:
     Nessun retry automatico o recupero delle fasce perse. Lo storico
     diagnostico si azzera al riavvio di Home Assistant; le statistiche
     Energia e il ledger non vengono modificati da questa lettura.
+  fields:
+    entry_id:
+      name: ID integrazione
+      description: Necessario se sono configurati più impianti Ariston Cube.
+      required: false
+      selector:
+        config_entry:
+          integration: ariston_cube
+
+inspect_heating_override:
+  name: "Riscaldamento — Leggi deroga"
+  description: Mostra lo stato della deroga, la temperatura e l'ora di fine riportate da Ariston NET.
+  fields:
+    entry_id:
+      name: ID integrazione
+      description: Necessario se sono configurati più impianti Ariston Cube.
+      required: false
+      selector:
+        config_entry:
+          integration: ariston_cube
+
+set_heating_override:
+  name: "Riscaldamento — Imposta deroga"
+  description: Imposta temperatura e scadenza nella modalità automatica del Cube S.
+  fields:
+    entry_id:
+      name: ID integrazione
+      description: Necessario se sono configurati più impianti Ariston Cube.
+      required: false
+      selector:
+        config_entry:
+          integration: ariston_cube
+    temperature:
+      name: Temperatura
+      required: true
+      selector:
+        number:
+          min: 10
+          max: 30
+          step: 0.5
+          unit_of_measurement: "°C"
+          mode: box
+    expires_on:
+      name: Scadenza locale
+      description: Data e ora locale, ad esempio 2026-12-03T15:15.
+      required: true
+      selector:
+        text:
+
+clear_heating_override:
+  name: "Riscaldamento — Rimuovi deroga"
+  description: Annulla la deroga attiva e riprende la programmazione.
   fields:
     entry_id:
       name: ID integrazione

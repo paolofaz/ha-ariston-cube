@@ -1,6 +1,7 @@
 """Offline tests for the read-only Ariston mobile API client."""
 
 import asyncio
+from datetime import datetime
 import pytest
 import importlib
 from pathlib import Path
@@ -14,6 +15,7 @@ if PACKAGE not in sys.modules:
     package.__path__ = [str(ROOT)]
     sys.modules[PACKAGE] = package
 api = importlib.import_module(f"{PACKAGE}.api")
+model = importlib.import_module(f"{PACKAGE}.model")
 
 
 class Response:
@@ -71,7 +73,104 @@ def test_mobile_login_then_plant_discovery_then_read():
     assert method == "POST" and "/dataItems/GW123/get?" in url
     assert opts["headers"]["ar.authToken"] == "TEST_TOKEN"
     assert {"id": "ZoneMeasuredTemp", "zn": 1} in opts["json"]["items"]
+    assert {"id": "ZoneDeroga", "zn": 1} in opts["json"]["items"]
     assert all("/R2/Account/Login" not in url for _, url, _ in session.calls)
+
+
+def test_read_heating_override_adds_the_waiver_item_to_the_read_request():
+    session = Session(Response({
+        "items": [{
+            "id": "ZoneDeroga", "zone": 1, "value": 17,
+            "expiresOn": "2026-12-03T17:30:00", "private": "do not return",
+        }],
+    }))
+    client = api.AristonClient(session, "user", "secret")
+    client._token = "TEST_TOKEN"
+    client._features["GW123"] = {"zones": [{"num": 1}]}
+
+    raw = run(client.async_read_main("GW123"))
+    assert model.parse_heating_override(model.parse_main_data(raw).get("ZoneDeroga")) == {
+        "status": "active", "temperature_c": 17.0, "expires_on": "2026-12-03T17:30:00",
+    }
+    (method, url, options), = session.calls
+    assert method == "POST"
+    assert url.endswith("/dataItems/GW123/get?umsys=si")
+    assert {"id": "ZoneDeroga", "zn": 1} in options["json"]["items"]
+    assert options["json"]["useCache"] is False
+
+
+@pytest.mark.parametrize(("item", "expected"), [
+    ({"zone": 1, "value": 0.0}, {"status": "inactive"}),
+    ({"zone": 2, "value": 17}, {"status": "unavailable"}),
+    ({"zone": 1, "invalid": True, "value": 17}, {"status": "unavailable"}),
+    (
+        {"zone": 1, "value": 17, "expiresOn": "private text"},
+        {"status": "active", "temperature_c": 17.0, "expires_on": None},
+    ),
+])
+def test_read_heating_override_handles_missing_or_invalid_fields(item, expected):
+    snapshot = model.parse_main_data({"items": [{"id": "ZoneDeroga", **item}]})
+    assert model.parse_heating_override(snapshot.get("ZoneDeroga")) == expected
+
+
+def override_payload(temp=0, expiry=None, mode=3):
+    return {"items": [
+        {"id": "PlantMode", "zone": 0, "value": 1},
+        {"id": "ZoneMode", "zone": 1, "value": mode},
+        {"id": "ZoneDeroga", "zone": 1, "value": temp,
+         "min": 10, "max": 30, "step": 0.5, "expiresOn": expiry},
+    ]}
+
+
+def override_client(*responses):
+    session = Session(*responses)
+    client = api.AristonClient(session, "user", "secret")
+    client._token = "TEST_TOKEN"
+    client._features["GW123"] = {"zones": [{"num": 1}]}
+    return client, session
+
+
+@pytest.mark.parametrize("clear", [False, True])
+def test_native_override_uses_one_zone_command_and_verifies_readback(clear):
+    expiry = datetime(2026, 12, 3, 17, 30)
+    active = override_payload(17, expiry.isoformat())
+    inactive = override_payload()
+    before, after = (active, inactive) if clear else (inactive, active)
+    client, session = override_client(Response(before), Response(status=204), Response(after))
+    args = () if clear else (17.0, expiry)
+    confirmed = run(client.async_set_heating_override("GW123", *args))
+    status = model.parse_heating_override(confirmed["ZoneDeroga"])["status"]
+    assert status == ("inactive" if clear else "active")
+    assert len(session.calls) == 3
+    method, url, options = session.calls[1]
+    assert method == "POST"
+    assert url.endswith("/api/v2/remote/zones/GW123/1/deroga?umsys=si")
+    assert options["allow_redirects"] is False
+    active_body = {"enab": True, "temp": 17, "exp": "2026-12-03T17:30"}
+    assert options["json"] == (
+        {"new": {"temp": 17, "exp": "2026-12-03T17:30"}, "old": active_body}
+        if clear else {"new": active_body, "old": {"exp": "1970-01-01T00:00"}}
+    )
+
+
+def test_native_override_does_not_repeat_an_unconfirmed_write():
+    expiry = datetime(2026, 12, 3, 17, 30)
+    other_expiry = "2026-12-03T18:00:00"
+    client, session = override_client(
+        Response(override_payload()), Response(status=204),
+        Response(override_payload(17, other_expiry)),
+    )
+    with pytest.raises(api.AristonResponseError, match="non ha confermato"):
+        run(client.async_set_heating_override("GW123", 17.0, expiry))
+    assert sum("/deroga?" in url for _, url, _ in session.calls) == 1
+
+
+@pytest.mark.parametrize("before", [override_payload(mode=2), override_payload(21, "2026-12-03T15:15:00")])
+def test_native_override_refuses_manual_mode_or_an_existing_waiver(before):
+    client, session = override_client(Response(before))
+    with pytest.raises(api.CommandRejected):
+        run(client.async_set_heating_override("GW123", 17.0, datetime(2026, 12, 3, 17, 30)))
+    assert len(session.calls) == 1
 
 
 def test_login_403_produces_mobile_login_stage():

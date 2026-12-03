@@ -7,6 +7,7 @@ single-shot operations with read-before-write and readback; no retry on POST.
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 import json
 from typing import Any
 
@@ -14,8 +15,8 @@ import aiohttp
 
 from .const import BASE_URL
 from .rate_limit import RateLimitActive, RateLimitBackoff
-from .model import make_main_request, parse_main_data, as_temperature, parse_plants
-from .commands import CommandRejected, build_setpoint_request, build_zone_mode_request, build_plant_control_request
+from .model import make_main_request, parse_heating_override, parse_main_data, as_temperature, parse_plants
+from .commands import CommandRejected, build_override_request, build_setpoint_request, build_zone_mode_request, build_plant_control_request
 from .states import enum_code
 from .web_portal import AristonWebPortal, WebPortalError
 
@@ -56,8 +57,12 @@ def _phase(path: str) -> str:
         return "consumption_settings_read"
     if "/features?" in path:
         return "features"
+    if "/timeProgs/" in path:
+        return "weekly_program"
     if "/dataItems/" in path:
         return "data_write" if "/set?" in path else "data_read"
+    if "/zones/" in path and "/deroga?" in path:
+        return "heating_override"
     return "cloud_request"
 
 
@@ -82,6 +87,7 @@ class AristonClient:
     async def _request(
         self, method: str, path: str, *,
         json_body: dict[str, Any] | None = None,
+        expect_json: bool = True,
     ) -> Any:
         stage = _phase(path)
         try:
@@ -97,7 +103,7 @@ class AristonClient:
         try:
             async with self._session.request(
                 method, BASE_URL + path, json=json_body, headers=headers,
-                timeout=aiohttp.ClientTimeout(total=25), allow_redirects=True,
+                timeout=aiohttp.ClientTimeout(total=25), allow_redirects=expect_json,
             ) as response:
                 if response.status == 401:
                     raise AristonAuthError(f"Ariston HTTP {response.status} at {stage}")
@@ -110,6 +116,11 @@ class AristonClient:
                     raise AristonResponseError(f"Ariston HTTP {response.status} at {stage}")
                 if "/account/login" in response.url.path.lower():
                     raise AristonAuthError(f"Redirected to web login at {stage}")
+                if not expect_json:
+                    if not 200 <= response.status < 300:
+                        raise AristonResponseError(f"Unexpected HTTP {response.status} at {stage}")
+                    self.rate_limit.record_success()
+                    return None
                 try:
                     result = await response.json(content_type=None)
                     self.rate_limit.record_success()
@@ -159,25 +170,52 @@ class AristonClient:
     async def async_read_main(self, plant_id: str) -> dict[str, Any]:
         """Read status; refresh expired token at most once."""
         async with self._lock:
-            if not self._token:
+            return await self._read_main_locked(plant_id)
+
+    async def _read_main_locked(self, plant_id: str) -> dict[str, Any]:
+        if not self._token:
+            await self.async_login()
+        for attempt in range(2):
+            try:
+                features = await self._load_features(plant_id)
+                result = await self._request(
+                    "POST", f"/api/v2/remote/dataItems/{plant_id}/get?umsys=si",
+                    json_body=make_main_request(features),
+                )
+                if not isinstance(result, dict):
+                    raise AristonResponseError("Unexpected dataItems reply")
+                return result
+            except AristonAuthError:
+                self._token = None
+                self._features.clear()
+                if attempt:
+                    raise
                 await self.async_login()
-            for attempt in range(2):
-                try:
-                    features = await self._load_features(plant_id)
-                    result = await self._request(
-                        "POST", f"/api/v2/remote/dataItems/{plant_id}/get?umsys=si",
-                        json_body=make_main_request(features),
-                    )
-                    if not isinstance(result, dict):
-                        raise AristonResponseError("Unexpected dataItems reply")
-                    return result
-                except AristonAuthError:
-                    self._token = None
-                    self._features.clear()
-                    if attempt:
-                        raise
-                    await self.async_login()
-            raise AristonAuthError("Token refresh failed")
+        raise AristonAuthError("Token refresh failed")
+
+    async def async_set_heating_override(
+        self, plant_id: str, temperature: float | None = None, expires_on: datetime | None = None
+    ) -> dict[str, dict[str, Any]]:
+        """Send one native Deroga change and verify it through the regular read."""
+        async with self._lock:
+            before = parse_main_data(await self._read_main_locked(plant_id))
+            payload = build_override_request(before, temperature, expires_on)
+            if payload is None:
+                return before
+            await self._request(
+                "POST", f"/api/v2/remote/zones/{plant_id}/1/deroga?umsys=si",
+                json_body=payload, expect_json=False,
+            )
+            after = parse_main_data(await self._read_main_locked(plant_id))
+            state = parse_heating_override(after.get("ZoneDeroga"))
+            expected = {"status": "inactive"} if expires_on is None else {
+                "status": "active",
+                "temperature_c": temperature,
+                "expires_on": expires_on.isoformat(),
+            }
+            if state != expected:
+                raise AristonResponseError("Ariston non ha confermato la modifica della deroga")
+            return after
 
     async def async_set_setpoint(
         self, plant_id: str, item_id: str, value: float,

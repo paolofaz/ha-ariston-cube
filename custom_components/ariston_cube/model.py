@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 PLANT_IDS = frozenset((
@@ -25,6 +26,7 @@ ZONE_IDS = frozenset((
     "ZoneMode",
     "ZoneComfortTemp",
     "ZoneEconomyTemp",
+    "ZoneDeroga",
 ))
 
 
@@ -80,6 +82,12 @@ def parse_main_data(payload: Any, zone: int = 1) -> dict[str, dict[str, Any]]:
         for key in ("min", "max", "step", "unit", "options"):
             if key in item:
                 parsed[key] = item[key]
+        if identifier == "ZoneDeroga":
+            for key in ("expiresOn", "readOnly", "error", "invalid"):
+                if key in item:
+                    parsed[key] = item[key]
+            if identifier in values:
+                parsed["invalid"] = True
         if isinstance(item.get("options"), list) and isinstance(item.get("optTexts"), list):
             try:
                 option_index = [str(opt) for opt in item["options"]].index(str(item["value"]))
@@ -104,6 +112,26 @@ def as_temperature(record: dict[str, Any] | None) -> float | None:
         return value
     except (TypeError, ValueError, OverflowError):
         return None
+
+
+def parse_heating_override(record: dict[str, Any] | None) -> dict[str, Any]:
+    """Return only the reported waiver state, temperature and expiration."""
+    if not record or record.get("error") or record.get("invalid"):
+        return {"status": "unavailable"}
+    temperature = as_temperature(record)
+    if temperature is None or temperature < 0:
+        return {"status": "unavailable"}
+    if temperature == 0:
+        return {"status": "inactive"}
+
+    raw_expires_on = record.get("expiresOn")
+    expires_on = None
+    if isinstance(raw_expires_on, str) and "T" in raw_expires_on:
+        try:
+            expires_on = datetime.fromisoformat(raw_expires_on).isoformat()
+        except ValueError:
+            pass
+    return {"status": "active", "temperature_c": temperature, "expires_on": expires_on}
 
 
 def as_boolean(record: dict[str, Any] | None) -> bool | None:
