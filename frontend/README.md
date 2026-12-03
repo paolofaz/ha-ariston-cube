@@ -6,6 +6,8 @@ The `custom:ariston-cube-weekly-card` Lovelace card is bundled with the **Aristo
 
 ## Card features
 
+Above the timeline, **Imposta deroga** sets a temporary temperature and expiry in AUTO. An active override shows the chosen temperature, its expiry time and **Rimuovi deroga**.
+
 - **Move time:** move an existing Comfort/Economy transition in 15-minute increments.
 - **Add time block:** choose start/end times and a Comfort/Economy preset; the previous preset resumes at the end.
 - **Delete time block:** remove an existing transition, including any redundant return boundary.
@@ -21,7 +23,7 @@ For **YAML-mode** dashboards, register it as a module resource:
 
 ```yaml
 resources:
-  - url: /ariston_cube/ariston-cube-weekly-card.js?v=1.3.0
+  - url: /ariston_cube/ariston-cube-weekly-card.js?v=1.4.4
     type: module
 ```
 
@@ -45,12 +47,14 @@ Then register `/local/ariston-cube-weekly-card.js` as a module resource in the d
 
 ## Actions used by the card
 
-Editing uses **only** these four integration actions:
+The weekly editor uses four integration actions.
 
 - `ariston_cube.preview_weekly_change`
 - `ariston_cube.write_weekly_change`
 - `ariston_cube.preview_weekly_clone`
 - `ariston_cube.clone_weekly_days`
+
+The override controls use `ariston_cube.set_heating_override` and `ariston_cube.clear_heating_override`.
 
 Legacy `TEST` actions or experimental APIs are not required. Cloud writes are **never retried automatically** after an ambiguous response.
 

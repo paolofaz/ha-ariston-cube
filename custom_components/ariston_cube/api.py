@@ -57,6 +57,8 @@ def _phase(path: str) -> str:
         return "consumption_settings_read"
     if "/features?" in path:
         return "features"
+    if "/timeProgs/" in path:
+        return "weekly_program"
     if "/dataItems/" in path:
         return "data_write" if "/set?" in path else "data_read"
     if "/zones/" in path and "/deroga?" in path:

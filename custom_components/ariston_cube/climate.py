@@ -22,7 +22,7 @@ _LOGGER = logging.getLogger(__name__)
 async def async_setup_entry(hass, entry, async_add_entities):
     """Add exactly one thermostat for the selected zone 1."""
     _LOGGER.info("Ariston Cube climate platform setup invoked")
-    async_add_entities([AristonCubeClimate(entry.runtime_data)])
+    async_add_entities([AristonCubeClimate(entry.runtime_data, entry.entry_id)])
 
 
 class AristonCubeClimate(AristonEntity, ClimateEntity):
@@ -36,8 +36,9 @@ class AristonCubeClimate(AristonEntity, ClimateEntity):
     _attr_min_temp = 10
     _attr_max_temp = 30
 
-    def __init__(self, coordinator) -> None:
+    def __init__(self, coordinator, entry_id: str) -> None:
         super().__init__(coordinator, "climate")
+        self._entry_id = entry_id
 
     async def async_added_to_hass(self) -> None:
         """Confirm HA accepted the new entity, not just its platform."""
@@ -84,6 +85,8 @@ class AristonCubeClimate(AristonEntity, ClimateEntity):
         feedback = getattr(self.coordinator, "command_feedback", lambda *keys: {})
         return {
             **feedback("ZoneMode", "ZoneComfortTemp"),
+            "entry_id": self._entry_id,
+            "deroga": self.coordinator.heating_override,
             "ariston_target_temperature": self.target_temperature,
             "ariston_zone_program": zone_program(data),
             "ariston_comfort_temperature": as_temperature(data.get("ZoneComfortTemp")),

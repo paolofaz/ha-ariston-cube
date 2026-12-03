@@ -195,6 +195,12 @@ function findElement(node, predicate) {
 test("the Deroga form sends the chosen temperature and expiry, then offers removal", async () => {
   const {card, calls} = makeCard({deroga: {status: "inactive", programmed: true}});
   const button = (label) => findElement(card.shadowRoot, (el) => el.tag === "button" && el.textContent === label);
+  const sections = findElement(card.shadowRoot, (el) => el.tag === "ha-card").children;
+  const override = sections.findIndex((el) => el.className === "deroga");
+  assert.ok(override > sections.findIndex((el) => el.tag === "h2") && override >= 0);
+  for (const selector of ["heading", "axis", "day", "legend"]) {
+    assert.ok(override < sections.findIndex((el) => el.className?.split(" ").includes(selector)));
+  }
   assert.equal(button("Rimuovi deroga"), null);
   button("Imposta deroga").listeners.click();
   const temperature = findElement(card.shadowRoot, (el) => el.tag === "input" && el.type === "number");
@@ -212,6 +218,42 @@ test("the Deroga form sends the chosen temperature and expiry, then offers remov
   await button("Rimuovi deroga").listeners.click();
   assert.equal(calls[1][1], "clear_heating_override");
   assert.ok(button("Imposta deroga"));
+});
+
+test("Deroga uses the same Cube S while the weekly sensor is unavailable", async () => {
+  const {card, hass, calls} = makeCard({deroga: {status: "inactive", programmed: true}});
+  hass.states["sensor.cube_weekly"] = {state: "unavailable", attributes: {}};
+  hass.entities = {
+    "sensor.cube_weekly": {entity_id: "sensor.cube_weekly", device_id: "a", platform: "ariston_cube"},
+    "climate.other": {entity_id: "climate.other", device_id: "b", platform: "ariston_cube"},
+    "climate.renamed": {entity_id: "climate.renamed", device_id: "a", platform: "ariston_cube"},
+  };
+  const deroga = {status: "active", programmed: true, temperature_c: 18, expires_on: "2026-12-03T19:00"};
+  hass.states["climate.other"] = {state: "auto", attributes: {entry_id: "plant-entry-b", deroga}};
+  hass.states["climate.renamed"] = {state: "auto", attributes: {entry_id: "plant-entry-a", deroga}};
+  const findText = (text) => findElement(card.shadowRoot, (el) => el.textContent === text);
+  card.hass = hass;
+  assert.ok(findText("Deroga attiva · 18 °C fino alle 19:00 del 03/12"));
+  assert.ok(findText("Programma settimanale in attesa di aggiornamento."));
+  assert.equal(findText("Modifica fasce"), null);
+  await findText("Rimuovi deroga").listeners.click();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][1], "clear_heating_override");
+  assert.equal(calls[0][2].entry_id, "plant-entry-a");
+
+  hass.states["climate.renamed"] = {state: "unavailable", attributes: {}};
+  card.hass = hass;
+  assert.ok(findText("Stato della deroga non disponibile"));
+  assert.equal(findText("Rimuovi deroga"), null);
+  await card._changeDeroga("clear_heating_override", {});
+  assert.equal(calls.length, 1);
+
+  hass.states["sensor.cube_weekly"] = {state: "Disponibile", attributes: {
+    ...initial, entry_id: "plant-entry-a", deroga: {status: "inactive", programmed: true},
+  }};
+  card.hass = hass;
+  assert.ok(findText("Imposta deroga"));
+  assert.ok(findText("Modifica fasce"));
 });
 
 test("a failed removal leaves the active override visible", async () => {

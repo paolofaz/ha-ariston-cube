@@ -1,5 +1,7 @@
-"""Pure tests for the actual Cube S time-prog schema (no cloud/HA)."""
+"""Offline tests for the Cube S schedule and its Home Assistant polling."""
 
+import asyncio
+from datetime import timedelta
 import importlib
 from pathlib import Path
 import sys
@@ -15,6 +17,7 @@ if PACKAGE not in sys.modules:
     sys.modules[PACKAGE] = pkg
 
 weekly = importlib.import_module(PACKAGE + ".weekly_program")
+api = importlib.import_module(PACKAGE + ".api")
 
 
 def sample():
@@ -89,6 +92,72 @@ def test_weekly_schedule_platform_is_read_only_and_infrequent():
     assert "async_read_weekly_program" in schedule_source
     assert "async_set_" not in (ROOT / "weekly_program.py").read_text()
 
+
+@pytest.mark.parametrize(("error", "remaining", "first_retry", "later_retry"), [
+    (api.AristonConnectionError("Ariston HTTP 429 at weekly_program"), 600, 601, 601),
+    (api.AristonCooldownError("Ariston HTTP 429 cooldown active"), 2.5, 3.5, 3.5),
+    (api.AristonConnectionError("Ariston TimeoutError at weekly_program"), 0, 30, 300),
+    (api.AristonResponseError("Non-JSON cloud reply at weekly_program"), 0, 30, None),
+    ({}, 0, 30, None),  # A malformed schedule gets one early retry at startup.
+])
+def test_weekly_schedule_retries_initial_read_then_resumes_normal_polling(
+    monkeypatch, error, remaining, first_retry, later_retry
+):
+    class Coordinator:
+        __class_getitem__ = classmethod(lambda cls, _: cls)
+
+        def __init__(self, hass, logger, *, name, update_interval):
+            self.update_interval = update_interval
+            self.data = None
+            self.last_update_success = True
+
+    class UpdateFailed(Exception):
+        def __init__(self, message, *, retry_after=None):
+            super().__init__(message)
+            self.retry_after = retry_after
+
+    ha_coordinator = types.ModuleType("homeassistant.helpers.update_coordinator")
+    ha_coordinator.DataUpdateCoordinator = Coordinator
+    ha_coordinator.UpdateFailed = UpdateFailed
+    monkeypatch.setitem(sys.modules, ha_coordinator.__name__, ha_coordinator)
+    spec = importlib.util.spec_from_file_location(
+        PACKAGE + ".schedule_recovery_test", ROOT / "schedule_coordinator.py"
+    )
+    schedule = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(schedule)
+
+    class Client:
+        rate_limit = types.SimpleNamespace(remaining_seconds=lambda: remaining)
+        reply = error
+
+        async def async_read_weekly_program(self, plant_id):
+            if isinstance(self.reply, Exception):
+                raise self.reply
+            return self.reply
+
+    client = Client()
+    main = types.SimpleNamespace(client=client, plant_id="test", plant_name="Cube S")
+    coordinator = schedule.AristonWeeklyCoordinator(None, main)
+    detail = str(error) if isinstance(error, Exception) else "Missing zone 1 weekly programme"
+    with pytest.raises(UpdateFailed, match=detail) as exc:
+        asyncio.run(coordinator._async_update_data())
+    assert exc.value.retry_after == first_retry
+
+    coordinator.last_update_success = False
+    with pytest.raises(UpdateFailed) as exc:
+        asyncio.run(coordinator._async_update_data())
+    assert exc.value.retry_after == later_retry
+
+    client.reply = sample()
+    coordinator.data = asyncio.run(coordinator._async_update_data())
+    coordinator.last_update_success = True
+    assert coordinator.data == weekly.parse_weekly_program(sample())
+    assert coordinator.update_interval == timedelta(hours=3)
+
+    client.reply = error
+    with pytest.raises(UpdateFailed) as exc:
+        asyncio.run(coordinator._async_update_data())
+    assert exc.value.retry_after == later_retry
 
 
 def test_calendar_expands_all_three_weekly_plans_with_previous_day_carry():

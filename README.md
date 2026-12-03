@@ -27,6 +27,7 @@
 | **Heating** | Comfort / Economy temperatures, AUTO / Manual / temporary Manual selection, boiler operating mode, thermoregulation |
 | **Domestic hot water (DHW)** | `water_heater` target temperature and a separate DHW Comfort switch |
 | **Cube S weekly schedule** | Sensor, calendar, custom weekly card: move, add, delete time blocks, and **Clone day** |
+| **Heating override (Deroga)** | Set a temperature until a chosen time in AUTO, see its expiry or return to the schedule early |
 | **Gas and Energy** | Separate cumulative standard-cubic-metre (Smc) sensors for heating / DHW, guarded automatic attribution of two-hour consumption buckets |
 | **Diagnostics** | Last automatic alignment cycles and **read-only** inspection of a particular statistical hour |
 
@@ -127,6 +128,10 @@ Do not delete `.storage` when upgrading.
 
 ## Cube S weekly schedule editor
 
+At the top of the card, **Imposta deroga** sets a temporary temperature in AUTO. Choose a local expiry time on a quarter hour within the next 24 hours. An active override shows the temperature, expiry and **Rimuovi deroga**. The Cube S resumes its schedule when the override expires.
+
+The calendar reads the weekly schedule on startup and every three hours after a successful read. If the startup read fails, it retries after about 30 seconds. Further connection errors trigger a five-minute retry. An active Ariston rate limit takes precedence. The override controls can still use the thermostat on the same device while the weekly schedule recovers.
+
 The included `ariston-cube-weekly-card` edits the **real weekly heating schedule** stored in the Ariston cloud:
 
 - **Move time:** move an existing Comfort/Economy transition in 15-minute steps.
@@ -150,7 +155,7 @@ The JavaScript resource is registered automatically for **Storage-mode** dashboa
 
 ```yaml
 resources:
-  - url: /ariston_cube/ariston-cube-weekly-card.js?v=1.4.4-beta.2
+  - url: /ariston_cube/ariston-cube-weekly-card.js?v=1.4.4
     type: module
 ```
 
@@ -176,7 +181,7 @@ Field validation observed **0.50 Smc heating + 0.03 Smc DHW** correctly assigned
 
 ## Developer tools actions
 
-The integration exposes **only six actions**: four for Cube S weekly editing and two read-only gas diagnostics.
+The integration exposes four actions for weekly editing, three for the heating override and two for gas diagnostics.
 
 | Action (`ariston_cube.*`) | Purpose |
 | --- | --- |
@@ -184,6 +189,9 @@ The integration exposes **only six actions**: four for Cube S weekly editing and
 | `write_weekly_change` | Save an explicitly confirmed change |
 | `preview_weekly_clone` | Preview cloning a day |
 | `clone_weekly_days` | Confirm a day clone |
+| `inspect_heating_override` | Read the current zone override from Ariston |
+| `set_heating_override` | Set a temperature and local expiry time in AUTO |
+| `clear_heating_override` | End the active override and resume the weekly schedule |
 | `inspect_automatic_energy_hour_alignment` | Read the latest automatic gas alignment cycles |
 | `inspect_energy_hour_alignment` | Read statistics for a specific hour |
 
@@ -209,7 +217,7 @@ data:
 | --- | --- |
 | Integration does not appear | Restart Home Assistant after installing; check `custom_components/ariston_cube` |
 | A command rolls back | Check `ariston_comando_esito`; for `non_confermato`, verify the actual value in the Ariston app before retrying |
-| Weekly card looks outdated or cannot edit | Update the JS resource to `?v=1.4.4-beta.2`, reload the dashboard, and check that the actions are registered |
+| Weekly card looks outdated or cannot edit | Update the JS resource to `?v=1.4.4`, reload the dashboard, and check that the actions are registered |
 | An automatic gas cycle is skipped | Inspect `inspect_automatic_energy_hour_alignment`; missing source data, unavailable Recorder, or zero consumption must not trigger forced writes |
 | Historical gas totals look wrong | Preserve Recorder and `.storage` checkpoints; do not reinstall from scratch to alter statistics |
 
@@ -234,6 +242,7 @@ python -m pytest -q
 node --test tests/test_weekly_editor.mjs
 ```
 
+- [v1.4.4 release notes](docs/releases/v1.4.4.md)
 - [v1.4.3 release notes](docs/releases/v1.4.3.md)
 - [v1.4.2 release notes](docs/releases/v1.4.2.md)
 - [v1.4.1 release notes](docs/releases/v1.4.1.md)

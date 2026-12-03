@@ -25,8 +25,11 @@ Other Ariston models and multi-zone installations are not guaranteed.
 - Two long-lived cumulative heating/DHW gas meters using physical **Smc**
   measurements, plus guarded automatic two-hour bucket alignment for the
   Energy dashboard, at :15 past odd local hours.
-- The weekly card can display, set and clear the native heating override.
+- The weekly card displays the native heating override above the timetable.
+  In AUTO you can set a temperature and expiry, or clear an active override.
   Each change is verified by reading the current Ariston NET state.
+- A failed startup schedule read retries after about 30 seconds. A cloud
+  rate limit takes precedence. After recovery the calendar polls every three hours.
 - Four actions for weekly editing, two read-only gas diagnostics, and three
   actions for inspecting, setting and clearing the override.
   The automatic gas corrections run internally.
@@ -50,7 +53,7 @@ Storage dashboard mode. For YAML dashboards, register the module resource:
 
 ```yaml
 resources:
-  - url: /ariston_cube/ariston-cube-weekly-card.js?v=1.4.4-beta.2
+  - url: /ariston_cube/ariston-cube-weekly-card.js?v=1.4.4
     type: module
 ```
 
