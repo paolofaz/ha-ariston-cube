@@ -6,7 +6,11 @@ The `custom:ariston-cube-weekly-card` Lovelace card is bundled with the **Aristo
 
 ## Card features
 
-Above the timeline, **Imposta deroga** sets a temporary temperature and expiry in AUTO. An active override shows the chosen temperature, its expiry time and **Rimuovi deroga**.
+### Heating override (Deroga)
+
+In AUTO, select **Imposta deroga** above the timeline, enter the temperature, choose **Data di fine** using the calendar and select **Ora di fine** from the dropdown. Since v1.4.5, the dropdown only offers quarter-hour times (`00:00`, `00:15`, `00:30`, `00:45`, …, `23:45`). The expiry must be within the next 24 hours. Select **Conferma deroga** to apply it. An active override shows the chosen temperature, expiry and **Rimuovi deroga**. It does not change the stored weekly schedule.
+
+### Weekly schedule editing
 
 - **Move time:** move an existing Comfort/Economy transition in 15-minute increments.
 - **Add time block:** choose start/end times and a Comfort/Economy preset; the previous preset resumes at the end.
@@ -23,7 +27,7 @@ For **YAML-mode** dashboards, register it as a module resource:
 
 ```yaml
 resources:
-  - url: /ariston_cube/ariston-cube-weekly-card.js?v=1.4.4
+  - url: /ariston_cube/ariston-cube-weekly-card.js?v=1.4.5
     type: module
 ```
 
@@ -60,4 +64,4 @@ Legacy `TEST` actions or experimental APIs are not required. Cloud writes are **
 
 Two additional **read-only** gas diagnostic actions remain available; automatic gas processing is unchanged.
 
-[Main README](../README.md) · [v1.3.0 release notes](../docs/releases/v1.3.0.md)
+[Main README](../README.md) · [v1.4.5 release notes](../docs/releases/v1.4.5.md) · [v1.3.0 release notes](../docs/releases/v1.3.0.md)

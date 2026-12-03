@@ -27,6 +27,9 @@ Other Ariston models and multi-zone installations are not guaranteed.
   Energy dashboard, at :15 past odd local hours.
 - The weekly card displays the native heating override above the timetable.
   In AUTO you can set a temperature and expiry, or clear an active override.
+  Since v1.4.5, select the date using a calendar and the expiry time from a
+  dropdown with only 15-minute increments (00:00 to 23:45), within the next
+  24 hours. The weekly schedule remains unchanged.
   Each change is verified by reading the current Ariston NET state.
 - A failed startup schedule read retries after about 30 seconds. A cloud
   rate limit takes precedence. After recovery the calendar polls every three hours.
@@ -53,7 +56,7 @@ Storage dashboard mode. For YAML dashboards, register the module resource:
 
 ```yaml
 resources:
-  - url: /ariston_cube/ariston-cube-weekly-card.js?v=1.4.4
+  - url: /ariston_cube/ariston-cube-weekly-card.js?v=1.4.5
     type: module
 ```
 

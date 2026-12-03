@@ -27,7 +27,7 @@
 | **Heating** | Comfort / Economy temperatures, AUTO / Manual / temporary Manual selection, boiler operating mode, thermoregulation |
 | **Domestic hot water (DHW)** | `water_heater` target temperature and a separate DHW Comfort switch |
 | **Cube S weekly schedule** | Sensor, calendar, custom weekly card: move, add, delete time blocks, and **Clone day** |
-| **Heating override (Deroga)** | Set a temperature until a chosen time in AUTO, see its expiry or return to the schedule early |
+| **Heating override (Deroga)** | Set a temperature until a chosen quarter-hour expiry in AUTO, see its expiry or return to the schedule early |
 | **Gas and Energy** | Separate cumulative standard-cubic-metre (Smc) sensors for heating / DHW, guarded automatic attribution of two-hour consumption buckets |
 | **Diagnostics** | Last automatic alignment cycles and **read-only** inspection of a particular statistical hour |
 
@@ -62,6 +62,13 @@ Other boiler models and multi-zone systems are **not guaranteed** to work. Gas t
 ### Manual installation
 
 Copy the complete `custom_components/ariston_cube/` directory into `<config>/custom_components/ariston_cube/` in your Home Assistant configuration, restart Home Assistant, and configure the integration. Keep `www/`, `strings.json`, and `translations/` inside the integration directory.
+
+## Maintenance update (v1.4.5)
+
+- **Heating override (Deroga):** the expiry date uses a calendar and the expiry time uses a dropdown with exactly 96 quarter-hour options, from `00:00` to `23:45`. Free-form minute entry is no longer available.
+- The override must end in the next 24 hours. Temperature selection, cloud confirmation, early removal and automatic return to the original schedule are unchanged.
+- The weekly heating schedule editor and its existing 15-minute controls are unchanged.
+- After upgrading, restart Home Assistant and reload the dashboard. For YAML resources, use `?v=1.4.5`; manual card installations must also replace the copied JavaScript file.
 
 ## Maintenance update (v1.4.2)
 
@@ -128,7 +135,16 @@ Do not delete `.storage` when upgrading.
 
 ## Cube S weekly schedule editor
 
-At the top of the card, **Imposta deroga** sets a temporary temperature in AUTO. Choose the local expiry date and select a time from the quarter-hour dropdown (00:00, 00:15, …, 23:45), within the next 24 hours. An active override shows the temperature, expiry and **Rimuovi deroga**. The Cube S resumes its schedule when the override expires.
+### Heating override (Deroga)
+
+1. In AUTO, select **Imposta deroga** above the weekly schedule.
+2. Enter the desired temperature in **Temperatura (°C)**.
+3. Choose the expiry date in **Data di fine** and the expiry time in **Ora di fine**. Since v1.4.5, the time dropdown offers only quarter hours (`00:00`, `00:15`, `00:30`, `00:45`, …, `23:45`). The expiry must be in the next 24 hours.
+4. Select **Conferma deroga**. Once confirmed by Ariston, the card displays the active temperature and expiry. Choose **Rimuovi deroga** to end it early.
+
+The Cube S resumes its original schedule when the override expires. The weekly schedule itself is not edited.
+
+### Weekly schedule
 
 The calendar reads the weekly schedule on startup and every three hours after a successful read. If the startup read fails, it retries after about 30 seconds. Further connection errors trigger a five-minute retry. An active Ariston rate limit takes precedence. The override controls can still use the thermostat on the same device while the weekly schedule recovers.
 
