@@ -188,7 +188,7 @@ async def async_get_config_entry_diagnostics(hass, entry) -> dict[str, Any]:
     """Issue one manual read per endpoint and report only schemas.
 
     Fetching Home Assistant diagnostics does not modify the boiler.
-    It is not part of 60-second coordinator polling.
+    It runs separately from scheduled coordinator polling.
     """
     coordinator = entry.runtime_data
     snapshots = await coordinator.client.async_diagnostic_reports(coordinator.plant_id)
@@ -204,7 +204,7 @@ async def async_get_config_entry_diagnostics(hass, entry) -> dict[str, Any]:
     # Only static entity names; no account or plant data in the output.
     return {
         "integration": "ariston_cube",
-        "version": "1.4.2",
+        "version": "1.4.3",
         "purpose": "schema_only_no_personal_values",
         "reports": safe_reports,
         "consumption_inventory": safe_consumption_inventory(

@@ -13,10 +13,16 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .api import AristonAuthError, AristonClient, AristonError, AristonResponseError
 from .commands import CommandRejected
-from .const import CONF_PLANT_ID, DOMAIN, SCAN_INTERVAL_SECONDS
+from .const import CONF_PLANT_ID, CONF_POLL_INTERVAL_MINUTES, DEFAULT_POLL_INTERVAL_MINUTES, DOMAIN
 from .model import parse_main_data
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _poll_interval(entry) -> timedelta:
+    """Read the saved polling cadence, including entries without options."""
+    minutes = entry.options.get(CONF_POLL_INTERVAL_MINUTES, DEFAULT_POLL_INTERVAL_MINUTES)
+    return timedelta(minutes=minutes)
 
 
 class AristonCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
@@ -25,7 +31,7 @@ class AristonCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
     def __init__(self, hass, entry, client: AristonClient) -> None:
         super().__init__(
             hass, _LOGGER, name=DOMAIN,
-            update_interval=timedelta(seconds=SCAN_INTERVAL_SECONDS),
+            update_interval=_poll_interval(entry),
         )
         self.client = client
         self.plant_id: str = entry.data[CONF_PLANT_ID]
@@ -35,6 +41,10 @@ class AristonCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
         # request, the Smc ledger or HA Recorder.
         self._pending_command: tuple[str, float | int] | None = None
         self._last_command: tuple[str, str] | None = None
+
+    async def async_update_options(self, _hass, entry) -> None:
+        """Apply the new cadence without recreating the client or cooldown."""
+        self.update_interval = _poll_interval(entry)
 
     @property
     def display_data(self) -> dict[str, dict[str, Any]]:
@@ -123,9 +133,16 @@ class AristonCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
             raw = await self.client.async_read_main(self.plant_id)
             return parse_main_data(raw)
         except AristonAuthError as exc:
-            raise ConfigEntryAuthFailed("Ariston authentication failed") from exc
-        except (AristonError, ValueError) as exc:
-            raise UpdateFailed("Unable to refresh Ariston data") from exc
+            raise ConfigEntryAuthFailed(f"Ariston authentication failed: {exc}") from exc
+        except AristonError as exc:
+            remaining = self.client.rate_limit.remaining_seconds()
+            # Home Assistant rounds its scheduling clock to whole seconds.
+            retry_after = remaining + 1 if remaining > 0 else None
+            raise UpdateFailed(
+                f"Unable to refresh Ariston data: {exc}", retry_after=retry_after
+            ) from exc
+        except ValueError as exc:
+            raise UpdateFailed("Unable to refresh Ariston data: invalid data format") from exc
 
     async def async_set_setpoint(
         self, item_id: str, value: float, *, require_manual: bool = False

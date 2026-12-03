@@ -30,7 +30,7 @@ class AristonDhwComfortCoordinator(DataUpdateCoordinator):
             record = await self.client.web_portal.async_read_comfort(self.plant_id)
             return record["value"]
         except WebPortalError as exc:
-            raise UpdateFailed("ACS Comfort cannot be read from web menu") from exc
+            raise UpdateFailed(f"ACS Comfort cannot be read from web menu: {exc}") from exc
 
     async def async_set_comfort(self, enabled: bool) -> None:
         if self.data not in (0, 2):

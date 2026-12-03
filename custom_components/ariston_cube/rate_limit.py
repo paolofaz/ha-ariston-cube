@@ -9,7 +9,10 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+import logging
 import time
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class RateLimitActive(Exception):
@@ -57,11 +60,17 @@ class RateLimitBackoff:
         if self.remaining_seconds() > 0:
             raise RateLimitActive("Ariston HTTP 429 cooldown active")
 
-    def record_429(self, headers: Mapping[str, str] | None = None) -> None:
+    def record_429(
+        self, headers: Mapping[str, str] | None = None, *, stage: str = "cloud request"
+    ) -> None:
         self._strikes = min(self._strikes + 1, 5)
         delay = min(300 * (2 ** (self._strikes - 1)), 3600)
         delay = max(delay, _retry_after_seconds(headers))
         self._blocked_until = max(self._blocked_until, self._clock() + delay)
+        _LOGGER.warning(
+            "Ariston returned HTTP 429 at %s. Cloud requests paused for %.0f seconds",
+            stage, self.remaining_seconds(),
+        )
 
     def record_success(self) -> None:
         if self.remaining_seconds() <= 0:

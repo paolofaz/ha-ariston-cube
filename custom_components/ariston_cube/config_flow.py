@@ -7,11 +7,19 @@ import logging
 import voluptuous as vol
 
 from homeassistant import config_entries
-from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
+from homeassistant.const import CONF_PASSWORD, CONF_USERNAME, UnitOfTime
+from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import NumberSelector, NumberSelectorConfig, NumberSelectorMode
 
 from .api import AristonAuthError, AristonClient, AristonConnectionError, AristonResponseError
-from .const import CONF_PLANT_ID, CONF_PLANT_NAME, DOMAIN
+from .const import (
+    CONF_PLANT_ID,
+    CONF_PLANT_NAME,
+    CONF_POLL_INTERVAL_MINUTES,
+    DEFAULT_POLL_INTERVAL_MINUTES,
+    DOMAIN,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -25,6 +33,12 @@ class AristonCubeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Create one config entry per plant, without YAML."""
 
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        """Create the configuration options form."""
+        return AristonCubeOptionsFlow()
 
     def __init__(self) -> None:
         self._credentials: dict[str, str] = {}
@@ -126,4 +140,29 @@ class AristonCubeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 CONF_PLANT_ID: plant["id"],
                 CONF_PLANT_NAME: plant["name"],
             },
+        )
+
+
+class AristonCubeOptionsFlow(config_entries.OptionsFlow):
+    """Configure how often the main state is fetched."""
+
+    async def async_step_init(self, user_input=None):
+        options = self.config_entry.options
+        if user_input is not None:
+            return self.async_create_entry(title="", data={**options, **user_input})
+
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema({
+                vol.Required(
+                    CONF_POLL_INTERVAL_MINUTES,
+                    default=options.get(CONF_POLL_INTERVAL_MINUTES, DEFAULT_POLL_INTERVAL_MINUTES),
+                ): NumberSelector(NumberSelectorConfig(
+                    min=1,
+                    max=15,
+                    step=1,
+                    mode=NumberSelectorMode.BOX,
+                    unit_of_measurement=UnitOfTime.MINUTES,
+                )),
+            }),
         )

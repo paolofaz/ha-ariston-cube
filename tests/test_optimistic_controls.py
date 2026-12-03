@@ -35,6 +35,11 @@ def load(monkeypatch):
     class CommandRejected(ValueError):
         pass
 
+    class UpdateFailed(Exception):
+        def __init__(self, message, *, retry_after=None):
+            super().__init__(message)
+            self.retry_after = retry_after
+
     class FakeUpdateCoordinator:
         # Production DataUpdateCoordinator is generic at class creation time.
         __class_getitem__ = classmethod(lambda cls, typ: cls)
@@ -42,6 +47,7 @@ def load(monkeypatch):
         def __init__(self, hass, logger, *, name, update_interval):
             self.data = None
             self.published = []
+            self.update_interval = update_interval
 
         def async_update_listeners(self):
             self.published.append((
@@ -63,7 +69,7 @@ def load(monkeypatch):
     helpers.__path__ = []
     update = types.ModuleType("homeassistant.helpers.update_coordinator")
     update.DataUpdateCoordinator = FakeUpdateCoordinator
-    update.UpdateFailed = type("UpdateFailed", (Exception,), {})
+    update.UpdateFailed = UpdateFailed
     api = types.ModuleType(pkg_name + ".api")
     api.AristonClient = type("AristonClient", (), {})
     api.AristonAuthError = AuthError
@@ -71,10 +77,6 @@ def load(monkeypatch):
     api.AristonResponseError = type("AristonResponseError", (CloudError,), {})
     commands = types.ModuleType(pkg_name + ".commands")
     commands.CommandRejected = CommandRejected
-    const = types.ModuleType(pkg_name + ".const")
-    const.CONF_PLANT_ID = "plant_id"
-    const.DOMAIN = "ariston_cube"
-    const.SCAN_INTERVAL_SECONDS = 60
     model = types.ModuleType(pkg_name + ".model")
     model.parse_main_data = lambda x: x
 
@@ -86,7 +88,6 @@ def load(monkeypatch):
         "homeassistant.helpers.update_coordinator": update,
         pkg_name + ".api": api,
         pkg_name + ".commands": commands,
-        pkg_name + ".const": const,
         pkg_name + ".model": model,
     }.items():
         monkeypatch.setitem(sys.modules, key, item)
@@ -109,12 +110,42 @@ def initial():
     }
 
 
-def make_coordinator(mod, client):
+def make_coordinator(mod, client, options=None):
     coord = mod.AristonCoordinator(
-        None, SimpleNamespace(data={"plant_id": "plant-test"}), client
+        None, SimpleNamespace(data={"plant_id": "plant-test"}, options=options or {}), client
     )
     coord.data = initial()
     return coord
+
+
+@pytest.mark.parametrize(("remaining", "retry_after"), [(0, None), (600, 601)])
+def test_main_polling_defers_refresh_only_during_cooldown(monkeypatch, remaining, retry_after):
+    mod, _, CloudError, _ = load(monkeypatch)
+
+    class Client:
+        rate_limit = SimpleNamespace(remaining_seconds=lambda: remaining)
+
+        async def async_read_main(self, plant):
+            raise CloudError("Cloud request failed")
+
+    coord = make_coordinator(mod, Client())
+    with pytest.raises(mod.UpdateFailed, match="Cloud request failed") as error:
+        asyncio.run(coord._async_update_data())
+    assert error.value.retry_after == retry_after
+    assert coord.update_interval.total_seconds() == 180
+
+
+@pytest.mark.parametrize("minutes", [1, 15])
+def test_saved_polling_interval_and_live_change(monkeypatch, minutes):
+    mod, _, _, _ = load(monkeypatch)
+    client = object()
+    coord = make_coordinator(mod, client, {mod.CONF_POLL_INTERVAL_MINUTES: minutes})
+    assert coord.update_interval.total_seconds() == minutes * 60
+
+    entry = SimpleNamespace(options={mod.CONF_POLL_INTERVAL_MINUTES: 8})
+    asyncio.run(coord.async_update_options(None, entry))
+    assert coord.update_interval.total_seconds() == 480
+    assert coord.client is client
 
 
 def test_manual_auto_immediately_previews_without_mutating_verified_cloud(monkeypatch):
@@ -299,7 +330,7 @@ def test_polling_during_pending_control_does_not_erase_requested_display(monkeyp
     async def scenario():
         job = asyncio.create_task(coord.async_set_zone_mode(2))
         await asyncio.sleep(0)
-        # A concurrent 60s poll returns the OLD verified cloud state.
+        # A concurrent poll returns the old verified cloud state.
         coord.async_set_updated_data(initial())
         assert coord.data["ZoneMode"]["value"] == 3
         assert coord.display_data["ZoneMode"]["value"] == 2

@@ -37,6 +37,15 @@
       "reauth_successful": "Authentication updated."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "poll_interval_minutes": "Main polling interval"
+        }
+      }
+    }
+  },
   "entity": {
     "sensor": {
       "room_temperature": {

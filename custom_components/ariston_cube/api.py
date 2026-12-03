@@ -102,7 +102,7 @@ class AristonClient:
                 if response.status == 401:
                     raise AristonAuthError(f"Ariston HTTP {response.status} at {stage}")
                 if response.status == 429:
-                    self.rate_limit.record_429(getattr(response, "headers", None))
+                    self.rate_limit.record_429(getattr(response, "headers", None), stage=stage)
                     raise AristonConnectionError(f"Ariston HTTP 429 at {stage}")
                 if response.status in (403, 405, 408, 425) or response.status >= 500:
                     raise AristonConnectionError(f"Ariston HTTP {response.status} at {stage}")
@@ -368,7 +368,9 @@ class AristonClient:
                     allow_redirects=False,
                 ) as response:
                     if response.status == 429:
-                        self.rate_limit.record_429(getattr(response, "headers", None))
+                        self.rate_limit.record_429(
+                            getattr(response, "headers", None), stage="cloud_probe"
+                        )
                         raise AristonConnectionError("Ariston HTTP 429 at cloud_probe")
                     if response.status < 400:
                         self.rate_limit.record_success()
