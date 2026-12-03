@@ -18,6 +18,20 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1] / "custom_components/ariston_cube"
 
 
+class Entry:
+    def __init__(self):
+        self.data = {"username": "test-user", "password": "test-password"}
+        self.update_listeners = []
+        self.unload_callbacks = []
+
+    def add_update_listener(self, listener):
+        self.update_listeners.append(listener)
+        return lambda: self.update_listeners.remove(listener)
+
+    def async_on_unload(self, callback):
+        self.unload_callbacks.append(callback)
+
+
 def _setup_module(monkeypatch):
     class Platforms:
         SENSOR = "sensor"
@@ -86,6 +100,9 @@ def _setup_module(monkeypatch):
         async def async_config_entry_first_refresh(self):
             self.first_refresh_called = True
 
+        async def async_update_options(self, hass, entry):
+            pass
+
     api_module.AristonClient = Client
     coordinator_module.AristonCoordinator = Coordinator
 
@@ -122,13 +139,15 @@ def test_async_setup_entry_reports_success_and_forwards_eight_platforms(monkeypa
         async def async_forward_entry_setups(self, entry, requested):
             platforms.extend(requested)
 
-    entry = types.SimpleNamespace(data={"username": "test-user", "password": "test-password"})
+    entry = Entry()
     hass = types.SimpleNamespace(config_entries=ConfigEntries(), data={})
 
 
     assert asyncio.run(integration.async_setup_entry(hass, entry)) is True
     assert hass.data["ariston_cube_frontend_registered"] is True
     assert entry.runtime_data.first_refresh_called
+    assert entry.update_listeners == [entry.runtime_data.async_update_options]
+    assert len(entry.unload_callbacks) == 1
     assert set(platforms) == {"sensor", "binary_sensor", "climate", "water_heater", "number", "select", "switch", "calendar"}
     assert hass.data["energy_timer"]["minute"] == 15
     assert hass.data["energy_timer"]["second"] == 0
@@ -184,9 +203,9 @@ def test_release_marker_and_diagnostics_format_are_consistent():
     manifest = json.loads((ROOT / "manifest.json").read_text())
     source = (ROOT / "__init__.py").read_text()
     diag = (ROOT / "diagnostics.py").read_text()
-    assert manifest["version"] == "1.4.2"
-    assert "Ariston Cube 1.4.2 starting" in source
-    assert '"version": "1.4.2"' in diag
+    assert manifest["version"] == "1.4.3"
+    assert "Ariston Cube 1.4.3 starting" in source
+    assert '"version": "1.4.3"' in diag
 
 
 def test_unload_stops_automatic_energy_timer_and_clears_callback(monkeypatch):
@@ -199,9 +218,7 @@ def test_unload_stops_automatic_energy_timer_and_clears_callback(monkeypatch):
         async def async_unload_platforms(self, entry, platforms):
             return True
 
-    entry = types.SimpleNamespace(
-        data={"username": "test-user", "password": "test-password"}
-    )
+    entry = Entry()
     hass = types.SimpleNamespace(config_entries=Entries(), data={})
 
     async def scenario():

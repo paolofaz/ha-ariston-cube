@@ -65,4 +65,4 @@ class AristonSmcCoordinator(DataUpdateCoordinator):
             }) if isinstance(histogram, list) else []
             return result
         except WebPortalError as exc:
-            raise UpdateFailed("Ariston web gas report unavailable") from exc
+            raise UpdateFailed(f"Ariston web gas report unavailable: {exc}") from exc

@@ -241,7 +241,7 @@ PLATFORMS = (Platform.SENSOR, Platform.BINARY_SENSOR, Platform.CLIMATE, Platform
 
 async def async_setup_entry(hass, entry) -> bool:
     """Use a token-authenticated client and fetch the initial snapshot."""
-    _LOGGER.info("Ariston Cube 1.4.2 starting; platforms=%s", ", ".join(str(getattr(p, "value", p)) for p in PLATFORMS))
+    _LOGGER.info("Ariston Cube 1.4.3 starting; platforms=%s", ", ".join(str(getattr(p, "value", p)) for p in PLATFORMS))
     session = async_get_clientsession(hass)
     # Cookie-based R2 login must never share the mobile bearer-token session.
     web_session = async_create_clientsession(hass, cookie_jar=aiohttp.CookieJar())
@@ -252,6 +252,7 @@ async def async_setup_entry(hass, entry) -> bool:
     coordinator = AristonCoordinator(hass, entry, client)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
+    entry.async_on_unload(entry.add_update_listener(coordinator.async_update_options))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # HA normally invokes async_setup() first. Guarded fallback for the
     # supported action set, including on integrations upgraded in place.
@@ -279,7 +280,7 @@ async def async_setup_entry(hass, entry) -> bool:
     _LOGGER.info(
         "Ariston Cube Energy-hour automatic alignment enabled at odd local hours :15"
     )
-    _LOGGER.info("Ariston Cube 1.4.2 platform setup dispatched")
+    _LOGGER.info("Ariston Cube 1.4.3 platform setup dispatched")
     return True
 
 

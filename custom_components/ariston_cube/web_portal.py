@@ -110,7 +110,7 @@ class AristonWebPortal:
         try:
             self._rate_limit.check()
         except RateLimitActive as exc:
-            raise WebPortalAuthError("Web login form HTTP 429 (cooldown active)") from exc
+            raise WebPortalAuthError("Ariston HTTP 429 cooldown active before web request") from exc
         if self._logged_in:
             return
         if time.monotonic() < self._web_login_blocked_until:
@@ -127,7 +127,9 @@ class AristonWebPortal:
             ) as response:
                 if response.status != 200:
                     if response.status == 429:
-                        self._rate_limit.record_429(getattr(response, "headers", None))
+                        self._rate_limit.record_429(
+                            getattr(response, "headers", None), stage="web_login_form"
+                        )
                     elif response.status == 403:
                         self._web_login_blocked_until = (
                             time.monotonic() + _FORBIDDEN_RETRY_DELAY_SECONDS
@@ -160,7 +162,9 @@ class AristonWebPortal:
             ) as response:
                 if response.status != 200:
                     if response.status == 429:
-                        self._rate_limit.record_429(getattr(response, "headers", None))
+                        self._rate_limit.record_429(
+                            getattr(response, "headers", None), stage="web_login_submit"
+                        )
                     raise WebPortalAuthError(f"Web login POST HTTP {response.status}")
                 try:
                     data = await response.json(content_type=None)
@@ -191,9 +195,18 @@ class AristonWebPortal:
             ) as response:
                 if response.status in (301, 302, 303, 401, 403):
                     self._logged_in = False
-                    raise WebPortalAuthError("Web portal authorization failed")
+                    raise WebPortalAuthError(
+                        f"Web portal authorization failed (HTTP {response.status})"
+                    )
                 if response.status == 429:
-                    self._rate_limit.record_429(getattr(response, "headers", None))
+                    web_stage = {
+                        "Plant": "web_metering_features",
+                        "PlantMenu": "web_comfort",
+                        "PlantMetering": "web_metering_report",
+                    }.get(path.removeprefix("/R2/").split("/", 1)[0], "web_request")
+                    self._rate_limit.record_429(
+                        getattr(response, "headers", None), stage=web_stage
+                    )
                     raise WebPortalError("Web portal HTTP 429")
                 if response.status != 200:
                     raise WebPortalError(f"Web portal HTTP {response.status}")

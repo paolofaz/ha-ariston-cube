@@ -75,11 +75,13 @@ Copy the complete `custom_components/ariston_cube/` directory into `<config>/cus
 - HTTP 403/405 responses are treated as temporary cloud errors rather than automatic credential invalidation.
 - Integration services accept an optional `entry_id`; when multiple plants are loaded, explicitly select the intended entry.
 
-## Cloud rate limiting (v1.3.3)
+## Cloud rate limiting
 
-Under normal conditions, the main cloud polling interval stays at **60 seconds**. If Ariston NET responds with **HTTP 429 (Too Many Requests)**, the integration pauses **all new requests** from both its mobile API and R2 web portal clients for an adaptive cooldown: **5, 10, 20, 40, then up to 60 minutes** after repeated throttling. If Ariston provides a longer valid `Retry-After` header, that delay takes precedence. A successful cloud response after the cooldown resets the escalation.
+The main cloud state is polled every **3 minutes** by default. In **Settings → Devices & services → Ariston Cube → Configure**, choose a **Main polling interval** from **1 to 15 minutes**. The next refresh schedules the following poll at the chosen cadence. Home Assistant control actions send their command and check the response immediately when the cloud is available.
 
-During a cooldown, Home Assistant may show temporarily unavailable or stale cloud data, and cloud commands cannot be sent. **No ordinary writes are queued or automatically retried.** The only exception is the bounded temporary-manual AUTO restoration described below, when the command was demonstrably not sent. The boiler's local controls and thermostat schedule continue operating independently. Regular scheduled polling resumes after the cooldown; interrupted gas/energy windows are **not automatically backfilled**.
+When Ariston NET responds with **HTTP 429 (Too Many Requests)**, both the mobile API and R2 web portal pause new requests for 5 minutes, increasing to 10, 20, 40, and 60 minutes after repeated throttling. A longer valid `Retry-After` header takes precedence. The integration logs where it received the 429 and how long the pause lasts.
+
+The next scheduled main refresh waits for the cooldown to end. A successful cloud response resets the cooldown escalation and the main coordinator resumes its usual interval. During the cooldown, Home Assistant may show temporarily unavailable or stale data. The boiler's local controls and thermostat schedule continue operating independently. Ordinary cloud commands issued during the pause fail immediately. The temporary-manual AUTO restoration described below can retry when the command was demonstrably unsent. Gas and Energy gaps may remain in history.
 
 ## Responsive Lovelace controls with cloud confirmation
 
@@ -232,6 +234,7 @@ python -m pytest -q
 node --test tests/test_weekly_editor.mjs
 ```
 
+- [v1.4.3 release notes](docs/releases/v1.4.3.md)
 - [v1.4.2 release notes](docs/releases/v1.4.2.md)
 - [v1.4.1 release notes](docs/releases/v1.4.1.md)
 - [v1.4.0 release notes](docs/releases/v1.4.0.md)

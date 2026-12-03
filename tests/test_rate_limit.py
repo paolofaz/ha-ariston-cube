@@ -149,10 +149,11 @@ def test_web_login_429_blocks_mobile_login_as_well():
     assert mobile.calls == []
 
 
-def test_web_data_429_blocks_mobile_and_additional_web_requests():
+def test_web_data_429_blocks_mobile_and_additional_web_requests(caplog):
     mobile = Session()
     web_session = Session(Reply(status=429, headers={"Retry-After": "900"}))
     client = api.AristonClient(mobile, "u", "p", web_session=web_session)
+    client.rate_limit._clock = lambda: 10.0
     client.web_portal._logged_in = True
     with pytest.raises(web.WebPortalError, match="HTTP 429"):
         asyncio.run(client.web_portal.async_read_comfort("GW123"))
@@ -163,6 +164,9 @@ def test_web_data_429_blocks_mobile_and_additional_web_requests():
         asyncio.run(client.async_login())
     assert len(web_session.calls) == 1
     assert mobile.calls == []
+    assert caplog.messages == [
+        "Ariston returned HTTP 429 at web_comfort. Cloud requests paused for 900 seconds"
+    ]
 
 
 def test_r2_login_post_429_triggers_shared_cooldown():
