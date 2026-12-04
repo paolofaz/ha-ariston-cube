@@ -223,6 +223,35 @@
         ? attributes : null;
     }
 
+    _openDeroga(state) {
+      this.derogaEditing = state.status;
+      this.derogaMessage = "";
+      if (state.status === "active") {
+        this.derogaTemperature = String(state.temperature_c);
+        this.derogaExpiresOn = state.expires_on.slice(0, 16);
+      } else {
+        const source = this._derogaSource;
+        // Match the climate by integration entry, never by its editable entity name.
+        const climates = Object.entries(this.homeAssistant.states || {}).filter(([id, entity]) =>
+          id.startsWith("climate.") && !["unknown", "unavailable"].includes(entity.state)
+          && entity.attributes?.entry_id === source?.entry_id
+          && entity.attributes?.deroga);
+        const economy = source?.ariston_economy_temperature ??
+          (climates.length === 1 ? climates[0][1].attributes.ariston_economy_temperature : null);
+        this.derogaTemperature = Number.isFinite(economy) ? String(economy) : "";
+        // Round the instant up, then format in HA's local timezone (not UTC).
+        const quarter = 15 * 60 * 1000;
+        const expiry = new Date(Math.ceil((Date.now() + 60 * 60 * 1000) / quarter) * quarter);
+        const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+          timeZone: this.homeAssistant.config?.time_zone,
+          year: "numeric", month: "2-digit", day: "2-digit",
+          hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+        }).formatToParts(expiry).map(({type, value}) => [type, value]));
+        this.derogaExpiresOn = `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+      }
+      this.render();
+    }
+
     async _changeDeroga(service, payload) {
       const source = this._derogaSource;
       if (this.derogaPending || !this._hasDerogaServices || !source?.deroga?.programmed) return;
@@ -260,6 +289,14 @@
         remove.type = "button";
         remove.disabled = this.derogaPending || !state.programmed || !expiry;
         remove.addEventListener("click", () => this._changeDeroga("clear_heating_override", {}));
+        if (!this.derogaEditing) {
+          const edit = el("button", "btn", "Modifica deroga");
+          edit.type = "button";
+          edit.disabled = this.derogaPending || !state.programmed || !expiry
+            || !Number.isFinite(state.temperature_c);
+          edit.addEventListener("click", () => this._openDeroga(state));
+          row.append(edit);
+        }
         row.append(remove);
       } else if (state?.status === "inactive") {
         row.append(el("span", "deroga-summary",
@@ -268,17 +305,14 @@
           const set = el("button", "btn", "Imposta deroga");
           set.type = "button";
           set.disabled = this.derogaPending;
-          set.addEventListener("click", () => {
-            this.derogaEditing = true;
-            this.derogaMessage = "";
-            this.render();
-          });
+          set.addEventListener("click", () => this._openDeroga(state));
           row.append(set);
         }
-        if (state.programmed && this.derogaEditing) section.append(this._derogaForm());
       } else {
         row.append(el("span", "deroga-summary", "Stato della deroga non disponibile"));
       }
+      if (state?.programmed && this.derogaEditing === state.status
+          && ["active", "inactive"].includes(state.status)) section.append(this._derogaForm());
       if (this.derogaPending || this.derogaMessage) {
         const message = el("p", this.derogaMessage ? "message error" : "message",
           this.derogaMessage || "Verifica con Ariston in corso…");
@@ -346,6 +380,7 @@
         }
         return this._changeDeroga("set_heating_override", {
           temperature: Number(temperature.value), expires_on: date.value + "T" + expiryTime.value,
+          ...(this.derogaEditing === "active" ? {replace_active: true} : {}),
         });
       });
       return form;
@@ -813,6 +848,9 @@
       const values = DAYS.map((d) => state?.attributes?.[d[0]]);
       const source = this._derogaSource;
       const deroga = source?.deroga;
+      if (!this.derogaPending && this.derogaEditing && this.derogaEditing !== deroga?.status) {
+        this.derogaEditing = false;
+      }
       const scheduleKey = JSON.stringify(values);
       if (this.preview && this.displayedSchedule && this.displayedSchedule !== scheduleKey) {
         this._invalidatePreview(); // A live schedule update invalidates approval.

@@ -257,7 +257,7 @@ inspect_heating_override:
 
 set_heating_override:
   name: "Riscaldamento — Imposta deroga"
-  description: Imposta temperatura e scadenza nella modalità automatica del Cube S.
+  description: Imposta temperatura e scadenza nella modalità automatica del Cube S, oppure modifica la deroga attiva.
   fields:
     entry_id:
       name: ID integrazione
@@ -282,6 +282,13 @@ set_heating_override:
       required: true
       selector:
         text:
+    replace_active:
+      name: Modifica deroga attiva
+      description: Modifica una deroga già attiva senza rimuoverla. Lascia disattivato per crearne una nuova.
+      required: false
+      default: false
+      selector:
+        boolean:
 
 clear_heating_override:
   name: "Riscaldamento — Rimuovi deroga"

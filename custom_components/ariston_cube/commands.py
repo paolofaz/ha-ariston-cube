@@ -38,6 +38,7 @@ def build_override_request(
     snapshot: dict[str, dict[str, Any]],
     temperature: float | None,
     expires_on: datetime | None,
+    *, replace_active: bool = False,
 ) -> dict[str, Any] | None:
     """Build the dedicated mobile API request from confirmed zone state."""
     record = snapshot.get("ZoneDeroga") or {}
@@ -63,8 +64,19 @@ def build_override_request(
             "old": {**previous_values, "enab": True},
         }
 
-    if current["status"] != "inactive":
-        raise CommandRejected("È già attiva una deroga")
+    if replace_active:
+        if current["status"] != "active" or current["expires_on"] is None:
+            raise CommandRejected("La deroga da modificare non è più disponibile")
+        previous = datetime.fromisoformat(current["expires_on"])
+        old = {
+            "enab": True,
+            "temp": current["temperature_c"],
+            "exp": previous.isoformat(timespec="auto" if previous.second else "minutes"),
+        }
+    else:
+        if current["status"] != "inactive":
+            raise CommandRejected("È già attiva una deroga")
+        old = inactive
     if enum_code(snapshot.get("PlantMode")) not in (1, 2):
         raise CommandRejected("Attiva il riscaldamento per usare la deroga")
     if expires_on is None or expires_on.tzinfo is not None:
@@ -80,10 +92,10 @@ def build_override_request(
     steps = (temperature - lower) / step
     if not math.isclose(steps, round(steps), abs_tol=1e-5):
         raise CommandRejected("La temperatura non rispetta l’incremento della zona")
-    return {
-        "new": {"enab": True, "temp": temperature, "exp": expires_on.isoformat(timespec="minutes")},
-        "old": inactive,
-    }
+    new = {"enab": True, "temp": temperature, "exp": expires_on.isoformat(timespec="minutes")}
+    if new == old:
+        return None
+    return {"new": new, "old": old}
 
 
 # Zone must be explicitly pinned, rather than inferred from a parsed string.

@@ -8,7 +8,7 @@ The `custom:ariston-cube-weekly-card` Lovelace card is bundled with the **Aristo
 
 ### Heating override (Deroga)
 
-In AUTO, select **Imposta deroga** above the timeline, enter the temperature, choose **Data di fine** using the calendar and select **Ora di fine** from the dropdown. Since v1.4.5, the dropdown only offers quarter-hour times (`00:00`, `00:15`, `00:30`, `00:45`, …, `23:45`). The expiry must be within the next 24 hours. Select **Conferma deroga** to apply it. An active override shows the chosen temperature, expiry and **Rimuovi deroga**. It does not change the stored weekly schedule.
+In AUTO, select **Imposta deroga** above the timeline, enter the temperature, choose **Data di fine** using the calendar and select **Ora di fine** from the dropdown. Since v1.4.5, the dropdown only offers quarter-hour times (`00:00`, `00:15`, `00:30`, `00:45`, …, `23:45`). The expiry must be within the next 24 hours. Select **Conferma deroga** to apply it. New overrides prefill the Economy temperature when available and one hour ahead rounded up to a quarter hour (tomorrow if necessary). An active override shows the chosen temperature, expiry, **Modifica deroga** (prefilled with the active values) and **Rimuovi deroga**. It does not change the stored weekly schedule.
 
 ### Weekly schedule editing
 

@@ -68,7 +68,7 @@ Copy the complete `custom_components/ariston_cube/` directory into `<config>/cus
 - **Heating override (Deroga):** the expiry date uses a calendar and the expiry time uses a dropdown with exactly 96 quarter-hour options, from `00:00` to `23:45`. Free-form minute entry is no longer available.
 - The override must end in the next 24 hours. Temperature selection, cloud confirmation, early removal and automatic return to the original schedule are unchanged.
 - The weekly heating schedule editor and its existing 15-minute controls are unchanged.
-- After upgrading, restart Home Assistant and reload the dashboard. For YAML resources, use `?v=1.4.6`; manual card installations must also replace the copied JavaScript file.
+- After upgrading, restart Home Assistant and reload the dashboard. For YAML resources, use `?v=1.4.7`; manual card installations must also replace the copied JavaScript file.
 
 ## Maintenance update (v1.4.2)
 
@@ -138,9 +138,9 @@ Do not delete `.storage` when upgrading.
 ### Heating override (Deroga)
 
 1. In AUTO, select **Imposta deroga** above the weekly schedule.
-2. Enter the desired temperature in **Temperatura (°C)**.
-3. Choose the expiry date in **Data di fine** and the expiry time in **Ora di fine**. Since v1.4.5, the time dropdown offers only quarter hours (`00:00`, `00:15`, `00:30`, `00:45`, …, `23:45`). The expiry must be in the next 24 hours.
-4. Select **Conferma deroga**. Once confirmed by Ariston, the card displays the active temperature and expiry. Choose **Rimuovi deroga** to end it early.
+2. **Temperatura (°C)** defaults to the current Economy setpoint when available. Change it as desired.
+3. The expiry defaults to one hour ahead, rounded up to the next quarter hour in Home Assistant's local timezone (tomorrow if midnight is crossed). Choose a different date or time if desired. Since v1.4.5, the time dropdown offers only quarter hours (`00:00`, `00:15`, `00:30`, `00:45`, …, `23:45`). The expiry must be in the next 24 hours.
+4. Select **Conferma deroga**. Once confirmed by Ariston, the card displays the active temperature and expiry. Choose **Modifica deroga** to edit the active temperature and expiry with the current values prefilled, or **Rimuovi deroga** to end it early.
 
 The Cube S resumes its original schedule when the override expires. The weekly schedule itself is not edited.
 
@@ -171,7 +171,7 @@ The JavaScript resource is registered automatically for **Storage-mode** dashboa
 
 ```yaml
 resources:
-  - url: /ariston_cube/ariston-cube-weekly-card.js?v=1.4.6
+  - url: /ariston_cube/ariston-cube-weekly-card.js?v=1.4.7
     type: module
 ```
 
@@ -233,7 +233,7 @@ data:
 | --- | --- |
 | Integration does not appear | Restart Home Assistant after installing; check `custom_components/ariston_cube` |
 | A command rolls back | Check `ariston_comando_esito`; for `non_confermato`, verify the actual value in the Ariston app before retrying |
-| Weekly card looks outdated or cannot edit | Update the JS resource to `?v=1.4.6`, reload the dashboard, and check that the actions are registered |
+| Weekly card looks outdated or cannot edit | Update the JS resource to `?v=1.4.7`, reload the dashboard, and check that the actions are registered |
 | An automatic gas cycle is skipped | Inspect `inspect_automatic_energy_hour_alignment`; missing source data, unavailable Recorder, or zero consumption must not trigger forced writes |
 | Historical gas totals look wrong | Preserve Recorder and `.storage` checkpoints; do not reinstall from scratch to alter statistics |
 
@@ -258,6 +258,7 @@ python -m pytest -q
 node --test tests/test_weekly_editor.mjs
 ```
 
+- [v1.4.7 release notes](docs/releases/v1.4.7.md)
 - [v1.4.6 release notes](docs/releases/v1.4.6.md)
 - [v1.4.5 release notes](docs/releases/v1.4.5.md)
 - [v1.4.4 release notes](docs/releases/v1.4.4.md)

@@ -22,7 +22,7 @@ const initial = {
 
 function makeCard({
   enabled = true, approve = true, writeError = null,
-  newEditor = false, cloneEditor = false, deroga = null
+  newEditor = false, cloneEditor = false, deroga = null, now = null
 } = {}) {
   class Element {
     constructor(tag = "custom") {
@@ -49,6 +49,10 @@ function makeCard({
   };
   vm.runInNewContext(script, {
     HTMLElement: Element,
+    Date: now === null ? Date : class extends Date {
+      constructor(...args) {super(...(args.length ? args : [now]));}
+      static now() {return now;}
+    },
     customElements: {
       get: (name) => registry.get(name),
       define: (name, klass) => registry.set(name, klass),
@@ -220,6 +224,57 @@ test("the Deroga form sends the chosen temperature and expiry, then offers remov
   await button("Rimuovi deroga").listeners.click();
   assert.equal(calls[1][1], "clear_heating_override");
   assert.ok(button("Imposta deroga"));
+});
+
+test("new Deroga defaults use the matching climate Economy and round up in HA timezone", () => {
+  for (const [now, day, time] of [
+    ["2026-12-04T08:54:00Z", "2026-12-04", "11:00"],
+    ["2026-12-04T21:59:01Z", "2026-12-05", "00:00"],
+    ["2026-12-04T08:15:00Z", "2026-12-04", "10:15"],
+  ]) {
+    const deroga = {status: "inactive", programmed: true};
+    const {card, hass, calls} = makeCard({deroga, now: Date.parse(now)});
+    hass.config = {time_zone: "Europe/Rome"};
+    hass.states["climate.other"] = {state: "auto", attributes: {
+      entry_id: "plant-entry-b", deroga, ariston_economy_temperature: 15,
+    }};
+    hass.states["climate.renamed"] = {state: "auto", attributes: {
+      entry_id: "plant-entry-a", deroga, ariston_economy_temperature: 18.5,
+    }};
+    findElement(card.shadowRoot, el => el.textContent === "Imposta deroga").listeners.click();
+    assert.equal(findElement(card.shadowRoot, el => el.type === "number").value, "18.5");
+    assert.equal(findElement(card.shadowRoot, el => el.type === "date").value, day);
+    assert.equal(findElement(card.shadowRoot, el => el.attributes["aria-label"] === "Ora di fine deroga").value, time);
+    assert.equal(calls.length, 0);
+  }
+});
+
+test("active Deroga edit prefills current values and sends one replacement without clearing", async () => {
+  const {card, calls} = makeCard({deroga: {
+    status: "active", programmed: true, temperature_c: 17.5, expires_on: "2026-12-04T16:30:00",
+  }});
+  const button = label => findElement(card.shadowRoot, el => el.tag === "button" && el.textContent === label);
+  const field = type => findElement(card.shadowRoot, el => el.type === type);
+  const time = () => findElement(card.shadowRoot, el => el.attributes["aria-label"] === "Ora di fine deroga");
+  assert.ok(button("Rimuovi deroga"));
+  button("Modifica deroga").listeners.click();
+  assert.equal(field("number").value, "17.5");
+  assert.equal(field("date").value, "2026-12-04");
+  assert.equal(time().value, "16:30");
+  button("Annulla").listeners.click();
+  assert.equal(calls.length, 0);
+  assert.ok(button("Modifica deroga"));
+  button("Modifica deroga").listeners.click();
+  field("number").value = "19";
+  time().value = "18:00";
+  await findElement(card.shadowRoot, el => el.tag === "form").listeners.submit({preventDefault() {}});
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][1], "set_heating_override");
+  assert.equal(calls[0][2].replace_active, true);
+  assert.equal(calls[0][2].temperature, 19);
+  assert.equal(calls[0][2].expires_on, "2026-12-04T18:00");
+  assert.ok(button("Modifica deroga"));
+  assert.ok(button("Rimuovi deroga"));
 });
 
 test("Deroga only offers 96 quarter-hour times, including midnight, and rejects invalid input", async () => {

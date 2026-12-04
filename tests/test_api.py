@@ -153,6 +153,42 @@ def test_native_override_uses_one_zone_command_and_verifies_readback(clear):
     )
 
 
+def test_native_override_edit_uses_one_command_with_confirmed_old_state():
+    expiry = datetime(2026, 12, 3, 18, 45)
+    client, session = override_client(
+        Response(override_payload(17, "2026-12-03T17:30:00")),
+        Response(status=204), Response(override_payload(19.5, expiry.isoformat())),
+    )
+    confirmed = run(client.async_set_heating_override("GW123", 19.5, expiry, replace_active=True))
+    assert model.parse_heating_override(confirmed["ZoneDeroga"])["temperature_c"] == 19.5
+    assert len(session.calls) == 3
+    assert session.calls[1][1].endswith("/api/v2/remote/zones/GW123/1/deroga?umsys=si")
+    assert session.calls[1][2]["json"] == {
+        "old": {"enab": True, "temp": 17, "exp": "2026-12-03T17:30"},
+        "new": {"enab": True, "temp": 19.5, "exp": "2026-12-03T18:45"},
+    }
+
+
+def test_native_override_edit_with_no_change_does_not_write():
+    expiry = datetime(2026, 12, 3, 17, 30)
+    client, session = override_client(Response(override_payload(17, expiry.isoformat())))
+    run(client.async_set_heating_override("GW123", 17.0, expiry, replace_active=True))
+    assert len(session.calls) == 1
+
+
+@pytest.mark.parametrize("before", [
+    override_payload(), override_payload(17, "2026-12-03T17:30:00", mode=2),
+    override_payload(17, "invalid"),
+])
+def test_native_override_edit_refuses_invalid_or_missing_active_state(before):
+    client, session = override_client(Response(before))
+    with pytest.raises(api.CommandRejected):
+        run(client.async_set_heating_override(
+            "GW123", 19.5, datetime(2026, 12, 3, 18, 45), replace_active=True,
+        ))
+    assert len(session.calls) == 1
+
+
 def test_native_override_does_not_repeat_an_unconfirmed_write():
     expiry = datetime(2026, 12, 3, 17, 30)
     other_expiry = "2026-12-03T18:00:00"

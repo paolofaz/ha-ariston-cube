@@ -196,12 +196,15 @@ class AristonClient:
         raise AristonAuthError("Token refresh failed")
 
     async def async_set_heating_override(
-        self, plant_id: str, temperature: float | None = None, expires_on: datetime | None = None
+        self, plant_id: str, temperature: float | None = None, expires_on: datetime | None = None,
+        *, replace_active: bool = False,
     ) -> dict[str, dict[str, Any]]:
         """Send one native Deroga change and verify it through the regular read."""
         async with self._lock:
             before = parse_main_data(await self._read_main_locked(plant_id))
-            payload = build_override_request(before, temperature, expires_on)
+            payload = build_override_request(
+                before, temperature, expires_on, replace_active=replace_active,
+            )
             if payload is None:
                 return before
             await self._request(
