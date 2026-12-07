@@ -326,6 +326,13 @@ async def async_setup_entry(hass, entry) -> bool:
     _LOGGER.info(
         "Ariston Cube Energy-hour automatic alignment enabled at odd local hours :15"
     )
+    # Observe only the main coordinator; isolated gas/Comfort errors do not
+    # trigger a full integration reload.
+    from .recovery_watchdog import RecoveryWatchdog
+
+    watchdog = RecoveryWatchdog(hass, entry, coordinator)
+    entry.async_on_unload(watchdog.stop)
+    await watchdog.async_start()
     _LOGGER.info("Ariston Cube 1.4.7 platform setup dispatched")
     return True
 
