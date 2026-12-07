@@ -257,3 +257,33 @@ def test_shared_http_gate_rechecks_cooldown_before_queued_request():
         assert gate.request_count == 1
         assert saved and saved[-1]["strikes"] == 1
     asyncio.run(scenario())
+
+
+def test_recovery_guards_keep_existing_cooldowns_and_prevent_old_client_requests():
+    mobile = Session()
+    web_session = Session()
+    client = api.AristonClient(mobile, "u", "p", web_session=web_session)
+    assert not client.recovery_busy
+    assert not client.recovery_blocked
+    client.rate_limit.record_429()
+    assert client.recovery_blocked
+    client.rate_limit._blocked_until = 0
+    client.web_portal._web_login_blocked_until = web.time.monotonic() + 7200
+    assert client.recovery_blocked
+    client.web_portal._web_login_blocked_until = 0
+    assert not client.recovery_blocked
+
+    async def verify():
+        async with client._lock:
+            assert client.recovery_busy
+        async with client.web_portal._lock:
+            assert client.recovery_busy
+        client.set_recovery_quiescing(True)
+        with pytest.raises(api.AristonConnectionError, match="recovery"):
+            await client.async_login()
+        with pytest.raises(web.WebPortalAuthError, match="recovery"):
+            await client.web_portal.async_read_comfort("GW123")
+        assert not mobile.calls and not web_session.calls
+        client.set_recovery_quiescing(False)
+
+    asyncio.run(verify())
