@@ -15,6 +15,7 @@ from homeassistant.helpers.selector import NumberSelector, NumberSelectorConfig,
 from .api import AristonAuthError, AristonClient, AristonConnectionError, AristonResponseError
 from .shared_rate_limit import async_get_shared_rate_limit
 from .const import (
+    CONF_AUTO_RECOVERY,
     CONF_PLANT_ID,
     CONF_PLANT_NAME,
     CONF_POLL_INTERVAL_MINUTES,
@@ -157,6 +158,7 @@ class AristonCubeOptionsFlow(config_entries.OptionsFlow):
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema({
+                vol.Required(CONF_AUTO_RECOVERY, default=options.get(CONF_AUTO_RECOVERY, True)): bool,
                 vol.Required(
                     CONF_POLL_INTERVAL_MINUTES,
                     default=options.get(CONF_POLL_INTERVAL_MINUTES, DEFAULT_POLL_INTERVAL_MINUTES),
