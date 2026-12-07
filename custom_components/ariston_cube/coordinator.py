@@ -35,6 +35,8 @@ class AristonCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
             update_interval=_poll_interval(entry),
         )
         self.client = client
+        self.recovery_auth_failed = False
+        self.recovery_access_denied = False
         self.plant_id: str = entry.data[CONF_PLANT_ID]
         self.plant_name: str = entry.data.get("plant_name", "Ariston Cube")
         # UI-only pending overlay; verified cloud snapshots remain untouched.
@@ -143,10 +145,16 @@ class AristonCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
     async def _async_update_data(self) -> dict[str, dict[str, Any]]:
         try:
             raw = await self.client.async_read_main(self.plant_id)
-            return parse_main_data(raw)
+            parsed = parse_main_data(raw)
+            self.recovery_auth_failed = False
+            self.recovery_access_denied = False
+            return parsed
         except AristonAuthError as exc:
+            self.recovery_auth_failed = True
             raise ConfigEntryAuthFailed(f"Ariston authentication failed: {exc}") from exc
         except AristonError as exc:
+            if any(f"HTTP {status} " in str(exc) for status in (403, 405)):
+                self.recovery_access_denied = True
             remaining = self.client.rate_limit.remaining_seconds()
             # Home Assistant rounds its scheduling clock to whole seconds.
             retry_after = remaining + 1 if remaining > 0 else None
