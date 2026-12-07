@@ -100,13 +100,24 @@ class AristonWebPortal:
         self._username = username
         self._password = password
         self._logged_in = False
+        self.recovery_quiescing = False
         self._lock = asyncio.Lock()
         self._rate_limit = rate_limit if rate_limit is not None else RateLimitBackoff()
         self._web_login_blocked_until = 0.0
         self._blocked_login_http_status: int | None = None
 
+    @property
+    def recovery_blocked(self) -> bool:
+        return time.monotonic() < self._web_login_blocked_until
+
+    @property
+    def recovery_busy(self) -> bool:
+        return self._lock.locked()
+
     async def _login(self) -> None:
         """Use the existing R2 anti-CSRF cookie login, once per session."""
+        if self.recovery_quiescing:
+            raise WebPortalAuthError("Ariston integration recovery in progress")
         try:
             self._rate_limit.check()
         except RateLimitActive as exc:
@@ -183,6 +194,8 @@ class AristonWebPortal:
 
     async def _request(self, method: str, path: str, *, payload: Any = None) -> Any:
         """Authenticated web request with no retries on POST or errors."""
+        if self.recovery_quiescing:
+            raise WebPortalError("Ariston integration recovery in progress")
         try:
             self._rate_limit.check()
         except RateLimitActive as exc:

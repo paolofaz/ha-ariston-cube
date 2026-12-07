@@ -286,7 +286,7 @@ PLATFORMS = (Platform.SENSOR, Platform.BINARY_SENSOR, Platform.CLIMATE, Platform
 
 async def async_setup_entry(hass, entry) -> bool:
     """Use a token-authenticated client and fetch the initial snapshot."""
-    _LOGGER.info("Ariston Cube 1.4.7 starting; platforms=%s", ", ".join(str(getattr(p, "value", p)) for p in PLATFORMS))
+    _LOGGER.info("Ariston Cube 1.4.8 starting; platforms=%s", ", ".join(str(getattr(p, "value", p)) for p in PLATFORMS))
     rate_limit = await async_get_shared_rate_limit(hass)
     session = async_get_clientsession(hass)
     # Cookie-based R2 login must never share the mobile bearer-token session.
@@ -326,7 +326,14 @@ async def async_setup_entry(hass, entry) -> bool:
     _LOGGER.info(
         "Ariston Cube Energy-hour automatic alignment enabled at odd local hours :15"
     )
-    _LOGGER.info("Ariston Cube 1.4.7 platform setup dispatched")
+    # Observe only the main coordinator; isolated gas/Comfort errors do not
+    # trigger a full integration reload.
+    from .recovery_watchdog import RecoveryWatchdog
+
+    watchdog = RecoveryWatchdog(hass, entry, coordinator)
+    entry.async_on_unload(watchdog.stop)
+    await watchdog.async_start()
+    _LOGGER.info("Ariston Cube 1.4.8 platform setup dispatched")
     return True
 
 

@@ -65,6 +65,20 @@ def _setup_module(monkeypatch):
     coordinator_module = types.ModuleType("_ariston_cube_setup_test.coordinator")
     frontend_module = types.ModuleType("_ariston_cube_setup_test.frontend")
     rate_module = types.ModuleType("_ariston_cube_setup_test.shared_rate_limit")
+    watchdog_module = types.ModuleType("_ariston_cube_setup_test.recovery_watchdog")
+
+    class Watchdog:
+        def __init__(self, hass, entry, coordinator):
+            assert entry.runtime_data is coordinator
+            self.hass = hass
+
+        async def async_start(self):
+            self.hass.data["watchdog_started"] = True
+
+        def stop(self):
+            self.hass.data["watchdog_stopped"] = True
+
+    watchdog_module.RecoveryWatchdog = Watchdog
     async def shared_gate(hass):
         return hass.data.setdefault("test_gate", object())
     rate_module.async_get_shared_rate_limit = shared_gate
@@ -122,6 +136,7 @@ def _setup_module(monkeypatch):
         "_ariston_cube_setup_test.coordinator": coordinator_module,
         "_ariston_cube_setup_test.frontend": frontend_module,
         "_ariston_cube_setup_test.shared_rate_limit": rate_module,
+        "_ariston_cube_setup_test.recovery_watchdog": watchdog_module,
         "homeassistant.helpers.event": event_module,
     }.items():
         monkeypatch.setitem(sys.modules, name, fake)
@@ -153,7 +168,9 @@ def test_async_setup_entry_reports_success_and_forwards_eight_platforms(monkeypa
     assert hass.data["ariston_cube_frontend_registered"] is True
     assert entry.runtime_data.first_refresh_called
     assert entry.update_listeners == [entry.runtime_data.async_update_options]
-    assert len(entry.unload_callbacks) == 1
+    assert len(entry.unload_callbacks) == 2
+    assert hass.data["watchdog_started"] is True
+    assert entry.unload_callbacks[-1].__name__ == "stop"
     assert set(platforms) == {"sensor", "binary_sensor", "climate", "water_heater", "number", "select", "switch", "calendar"}
     assert hass.data["energy_timer"]["minute"] == 15
     assert hass.data["energy_timer"]["second"] == 0
@@ -209,9 +226,9 @@ def test_release_marker_and_diagnostics_format_are_consistent():
     manifest = json.loads((ROOT / "manifest.json").read_text())
     source = (ROOT / "__init__.py").read_text()
     diag = (ROOT / "diagnostics.py").read_text()
-    assert manifest["version"] == "1.4.7"
-    assert "Ariston Cube 1.4.7 starting" in source
-    assert '"version": "1.4.7"' in diag
+    assert manifest["version"] == "1.4.8"
+    assert "Ariston Cube 1.4.8 starting" in source
+    assert '"version": "1.4.8"' in diag
 
 
 def test_unload_stops_automatic_energy_timer_and_clears_callback(monkeypatch):
@@ -236,5 +253,9 @@ def test_unload_stops_automatic_energy_timer_and_clears_callback(monkeypatch):
         assert timer["unsubscribed"] is True
         assert entry.runtime_data.energy_hour_runner.status()["enabled"] is False
         assert entry.runtime_data.energy_hour_unsubscribe is None
+        # HA invokes the config entry unload callbacks after successful unload.
+        for callback in entry.unload_callbacks:
+            callback()
+        assert hass.data["watchdog_stopped"] is True
 
     asyncio.run(scenario())
