@@ -116,6 +116,6 @@ class RecoveryWatchdog:
         except Exception as exc:
             _LOGGER.warning("Ariston Cube watchdog: recovery attempt failed (%s)", type(exc).__name__)
         finally:
-            if reserved:
+            if reserved and not self._stopped:
                 client.set_recovery_quiescing(False)
             self._running = False
