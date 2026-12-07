@@ -41,6 +41,7 @@
     "step": {
       "init": {
         "data": {
+          "auto_recovery": "Autoripristino dopo 60 minuti offline",
           "poll_interval_minutes": "Intervallo di aggiornamento principale"
         }
       }
