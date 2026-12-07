@@ -41,6 +41,7 @@
     "step": {
       "init": {
         "data": {
+          "auto_recovery": "Automatic recovery after 60 minutes offline",
           "poll_interval_minutes": "Main polling interval"
         }
       }
