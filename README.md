@@ -18,6 +18,23 @@
 >
 > **Cloud confirmation matters.** Home Assistant may temporarily display a requested control value before the boiler confirms it. See [Responsive controls](#responsive-lovelace-controls-with-cloud-confirmation).
 
+## Automatic recovery
+
+Enabled by default (can be disabled in the integration options). When the main
+coordinator remains unavailable continuously for at least 60 minutes, a
+local-only watchdog may reload the config entry, equivalent to Home Assistant's
+Reload action. It checks once per minute without making extra cloud probes.
+Isolated gas, weekly-calendar or ACS Comfort failures do not trigger recovery.
+
+The watchdog respects the persistent HTTP 429 cooldown and the separate web
+login 403 pause, skips authentication/access failures and active transactions,
+and permits at most three reload attempts per rolling 24 hours per config
+entry, at least two hours apart. The attempt budget survives entry reloads
+and Home Assistant restarts. No cloud control write is retried by the watchdog.
+If setup fails after a reload, Home Assistant handles its usual setup retry
+or reauthentication. Check the HA logs for recovery attempts. For an external
+unavailability notification, 90 minutes is a useful starting threshold.
+
 ## Features
 
 | Area | Capabilities |
