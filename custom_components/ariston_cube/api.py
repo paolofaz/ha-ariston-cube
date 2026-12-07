@@ -78,6 +78,7 @@ class AristonClient:
         self._username = username
         self._password = password
         self._token: str | None = None
+        self._recovery_quiescing = False
         self._features: dict[str, dict[str, Any]] = {}
         self._lock = asyncio.Lock()
         self.rate_limit = rate_limit if rate_limit is not None else RateLimitBackoff()
@@ -85,11 +86,29 @@ class AristonClient:
             web_session or session, username, password, rate_limit=self.rate_limit
         )
 
+    @property
+    def recovery_busy(self) -> bool:
+        """Do not interrupt any read/write transaction or shared HTTP exchange."""
+        return (self._lock.locked() or self.web_portal.recovery_busy
+                or self.rate_limit._http_lock.locked())
+
+    @property
+    def recovery_blocked(self) -> bool:
+        """Preserve both the shared HTTP 429 gate and the separate web login pause."""
+        return self.rate_limit.remaining_seconds() > 0 or self.web_portal.recovery_blocked
+
+    def set_recovery_quiescing(self, active: bool) -> None:
+        """Prevent new cloud operations on the old client during automatic unload."""
+        self._recovery_quiescing = active
+        self.web_portal.recovery_quiescing = active
+
     async def _request(
         self, method: str, path: str, *,
         json_body: dict[str, Any] | None = None,
         expect_json: bool = True,
     ) -> Any:
+        if self._recovery_quiescing:
+            raise AristonConnectionError("Ariston integration recovery in progress")
         stage = _phase(path)
         try:
             self.rate_limit.check()
